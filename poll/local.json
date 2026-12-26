@@ -1,0 +1,665 @@
+[
+  {
+    "id": "minecraft",
+    "title": "Minecraft",
+    "aliases": [
+      "minecraft java",
+      "minecraft bedrock",
+      "mc"
+    ],
+    "image": "minecraft.jpg",
+    "source": "https://www.minecraft.net/content/dam/minecraftnet/franchise/experiments/1346877/Bento_Slot-1_Vanilla_1920x1080.jpg"
+  },
+  {
+    "id": "bloodborne",
+    "title": "Bloodborne",
+    "aliases": [
+      "blood borne"
+    ],
+    "image": "bloodborne.jpg",
+    "source": "https://cdn.mos.cms.futurecdn.net/k975oeGYTRMBU2sdyMALKf.jpg"
+  },
+  {
+    "id": "fortnite",
+    "title": "Fortnite",
+    "aliases": [
+      "fortnite battle royale"
+    ],
+    "image": "fortnite.jpg",
+    "source": "https://cdn2.unrealengine.com/remix-key-art-1920x1080-1920x1080-473354b0459d.jpg?resize=1&w=2560"
+  },
+  {
+    "id": "zelda-botw",
+    "title": "The Legend of Zelda: Breath of the Wild",
+    "aliases": [
+      "botw",
+      "breath of the wild",
+      "zelda botw",
+      "zelda breath of the wild"
+    ],
+    "image": "zelda-botw.jpg",
+    "source": "https://images.igdb.com/igdb/image/upload/t_original/ar4sz.jpg"
+  },
+  {
+    "id": "zelda-totk",
+    "title": "The Legend of Zelda: Tears of the Kingdom",
+    "aliases": [
+      "totk",
+      "tears of the kingdom",
+      "zelda totk",
+      "zelda tears of the kingdom"
+    ],
+    "image": "zelda-totk.jpg",
+    "source": "https://i.imgur.com/UetaM5I.jpg"
+  },
+  {
+    "id": "odyssey",
+    "title": "Super Mario Odyssey",
+    "aliases": [
+      "mario odyssey",
+      "smo"
+    ],
+    "image": "odyssey.jpg",
+    "source": "https://d35e38secql3zr.cloudfront.net/super-mario-odyssey.png"
+  },
+  {
+    "id": "roblox",
+    "title": "Roblox",
+    "aliases": [],
+    "image": "roblox.jpg",
+    "source": "https://wallpapercg.com/download/roblox-8k-wallpaper--32363.jpg"
+  },
+  {
+    "id": "mariokart8",
+    "title": "Mario Kart 8 Deluxe",
+    "aliases": [
+      "mario kart 8",
+      "mk8",
+      "mk8d",
+      "mario kart deluxe"
+    ],
+    "image": "mariokart8.jpg",
+    "source": "https://www.10wallpaper.com/wallpaper/3840x2160/1712/Mario_Kart_8_Deluxe_2017_4K_HD_Game_3840x2160.jpg"
+  },
+  {
+    "id": "smash",
+    "title": "Super Smash Bros. Ultimate",
+    "aliases": [
+      "smash bros ultimate",
+      "smash ultimate",
+      "ssbu",
+      "super smash brothers ultimate"
+    ],
+    "image": "smash.jpg",
+    "source": "https://www.nintendo.com/sg/switch/aaab/img/hero_tb.jpg"
+  },
+  {
+    "id": "pokemon",
+    "title": "Pokémon Legends: Arceus",
+    "aliases": [
+      "pokemon arceus",
+      "legends arceus",
+      "pla"
+    ],
+    "image": "pokemon.jpg",
+    "source": "https://stuffandscruff.files.wordpress.com/2022/02/pokemon-arceus-key-art.jpg"
+  },
+  {
+    "id": "gtav",
+    "title": "Grand Theft Auto V",
+    "aliases": [
+      "gta v",
+      "gta 5",
+      "grand theft auto 5",
+      "gta v enhanced",
+      "grand theft auto v enhanced",
+      "grand theft auto v legacy"
+    ],
+    "steamId": 3240220,
+    "image": "gtav.jpg",
+    "source": "https://images.ctfassets.net/w5r1fvmogo3f/5KX4LastOvwAEeh32XAwxW/415b622e1ecf73730c3dfa97873bf1e0/blogheader_gta_5_banner.webp"
+  },
+  {
+    "id": "gtavi",
+    "title": "Grand Theft Auto VI",
+    "aliases": [
+      "gta 6",
+      "gta vi",
+      "grand theft auto 6"
+    ],
+    "steamId": null,
+    "image": "gtavi.jpg",
+    "source": "https://www.hdwallpapers.org/uploads/converted/24/01/01/2704141835-Grand_Theft_Auto_VI_Characters-Nk6-7680x4320-MB-90.jpg"
+  },
+  {
+    "id": "hollowknight",
+    "title": "Hollow Knight",
+    "aliases": [
+      "hollow knight 1",
+      "hk"
+    ],
+    "steamId": 367520,
+    "image": "hollowknight.jpg",
+    "source": "https://server.wallpaperalchemy.com/storage/wallpapers/166/hollow-knight-mystical-blue-forest-4k-wallpaper.png"
+  },
+  {
+    "id": "darksouls3",
+    "title": "Dark Souls III",
+    "aliases": [
+      "dark souls 3",
+      "ds3"
+    ],
+    "steamId": 374320,
+    "image": "darksouls3.jpg",
+    "source": "https://clan.steamstatic.com/images/11088164/04548be292cf4079ee6446eed971f5f1460be2f6.jpg"
+  },
+  {
+    "id": "tsushima",
+    "title": "Ghost of Tsushima",
+    "aliases": [
+      "ghost of tsushima directors cut",
+      "tsushima"
+    ],
+    "steamId": 2215430,
+    "image": "tsushima.jpg",
+    "source": "https://cdn.mos.cms.futurecdn.net/x8B4ZiieChz3gn9ud3psRA-1200-80.jpg"
+  },
+  {
+    "id": "baldursgate3",
+    "title": "Baldur's Gate 3",
+    "aliases": [
+      "baldurs gate iii",
+      "bg3"
+    ],
+    "steamId": 1086940,
+    "image": "baldursgate3.jpg",
+    "source": "https://images.pushsquare.com/54c46160dd2b6/large.jpg"
+  },
+  {
+    "id": "hades",
+    "title": "Hades",
+    "aliases": [
+      "hades 1"
+    ],
+    "steamId": 1145360,
+    "image": "hades.jpg",
+    "source": "https://www.pixiewall.com/content/wallpapers/full/37/pixiewall-01xmdu.jpg"
+  },
+  {
+    "id": "terraria",
+    "title": "Terraria",
+    "aliases": [],
+    "steamId": 105600,
+    "image": "terraria.jpg",
+    "source": "https://www.gtxgaming.co.uk/wp-content/uploads/2023/12/Terraria-Landscape.png"
+  },
+  {
+    "id": "spiderman2",
+    "title": "Marvel's Spider-Man 2",
+    "aliases": [
+      "spider man 2",
+      "spiderman 2",
+      "marvel spiderman 2",
+      "marvelasspiderman2"
+    ],
+    "steamId": 2651280,
+    "image": "spiderman2.jpg",
+    "source": "https://images.hdqwalls.com/download/peter-and-miles-in-marvels-spider-man-2-wh-1920x1080.jpg"
+  },
+  {
+    "id": "helldivers2",
+    "title": "Helldivers 2",
+    "aliases": [
+      "helldivers ii"
+    ],
+    "steamId": 553850,
+    "image": "helldivers2.jpg",
+    "source": "https://image.api.playstation.com/vulcan/ap/rnd/202305/2319/7e8e6f4ddfc11937b3a17438a65781b0681bc74ac4e2f85b.jpg"
+  },
+  {
+    "title": "Outer Wilds",
+    "steamId": 753640,
+    "image": "outerwilds.jpg",
+    "aliases": [
+      "outerwilds"
+    ],
+    "source": "https://annapurnainteractive.com/media/pages/games/outer-wilds/f5a77ec149-1671338838/ow-keyart-nologo-4k-1920x-q80-clip3336x1876-284x504.jpg",
+    "id": "outerwilds"
+  },
+  {
+    "title": "Balatro",
+    "steamId": 2379780,
+    "image": "balatro.jpg",
+    "aliases": [],
+    "source": "https://www.nintendo.com/eu/media/images/10_share_images/games_15/nintendo_switch_download_software_1/2x1_NSwitchDS_Balatro.jpg",
+    "id": "balatro"
+  },
+  {
+    "title": "Stardew Valley",
+    "steamId": 413150,
+    "image": "stardew.jpg",
+    "aliases": [
+      "stardew",
+      "sdv"
+    ],
+    "source": "https://shadow.tech/app/uploads/2025/01/STARDEWVALLEY_KEYART.jpg",
+    "id": "stardew"
+  },
+  {
+    "title": "Slay the Spire",
+    "steamId": 646570,
+    "image": "slaythespire.jpg",
+    "aliases": [
+      "StS",
+      "Slay the Spire 1"
+    ],
+    "source": "https://www.nintendo.com/eu/media/images/10_share_images/games_15/nintendo_switch_download_software_1/H2x1_NSwitchDS_SlayTheSpire.jpg",
+    "id": "slaythespire"
+  },
+  {
+    "title": "Hades II",
+    "steamId": 1145350,
+    "image": "hades2.jpg",
+    "aliases": [
+      "Hades 2"
+    ],
+    "source": "https://images.ctfassets.net/5owu3y35gz1g/2J66RQRNqhF3jK5dbPOt9h/6fe752a31a2b87715c56cd0612cbcaed/3840x2160_v1.0_KeyArt.png?h=2160&q=80&w=3840",
+    "id": "hades2"
+  },
+  {
+    "title": "Vampire Survivors",
+    "steamId": 1794680,
+    "image": "vsurvivors.jpg",
+    "aliases": [],
+    "source": "https://image.api.playstation.com/vulcan/ap/rnd/202405/2413/ef7002083cc673378e2bad2457dcdc4c553d4d2e7d637274.jpg",
+    "id": "vsurvivors"
+  },
+  {
+    "title": "Schedule I",
+    "steamId": 3164500,
+    "image": "schedule1.jpg",
+    "aliases": [
+      "schedule 1"
+    ],
+    "source": "https://gamewave.fr/static/images/medias/upload/Corentin/Schedule%201/schedule-console-commandes.webp",
+    "id": "schedule1"
+  },
+  {
+    "title": "R.E.P.O.",
+    "steamId": 3241660,
+    "image": "repo.jpg",
+    "aliases": [
+      "Repo"
+    ],
+    "source": "https://cdn.dlcompare.com/others_jpg/upload/news/image/en-r-e-p-o-keeps-gaining-tractio-6f7c6216-image-6f7c6164.jpg.webp",
+    "id": "repo"
+  },
+  {
+    "title": "Lethal Company",
+    "steamId": 1966720,
+    "image": "lethalcompany.jpg",
+    "aliases": [],
+    "source": "https://img.opencritic.com/game/16003/xcafIsRr.jpg",
+    "id": "lethalcompany"
+  },
+  {
+    "title": "DREDGE",
+    "steamId": 1562430,
+    "image": "dredge.jpg",
+    "aliases": [],
+    "source": "https://assets.nintendo.com/image/upload/c_fill%2Cw_1200/q_auto%3Abest/f_auto/dpr_2.0/ncom/software/switch/70010000049267/fe7c711c32bb15ecf9c96dac96a7c6818e49d265c28fa59145c0cbf5ebf34055",
+    "id": "dredge"
+  },
+  {
+    "title": "Undertale",
+    "steamId": 391540,
+    "image": "undertale.jpg",
+    "aliases": [],
+    "source": "https://www.mobygames.com/images/promo/l/8893-undertale-other.png",
+    "id": "undertale"
+  },
+  {
+    "title": "Portal 2",
+    "steamId": 620,
+    "image": "portal2.jpg",
+    "aliases": [
+      "Portal II"
+    ],
+    "source": "https://i0.wp.com/thekoalition.com/images/2011/04/portal22.jpg?fit=1280%2C720&ssl=1",
+    "id": "portal2"
+  },
+  {
+    "title": "Hollow Knight: Silksong",
+    "steamId": 1030300,
+    "image": "silksong.jpg",
+    "aliases": [
+      "Silksong",
+      "hollow knight 2"
+    ],
+    "source": "https://www.nintendo.com/eu/media/images/assets/nintendo_switch_2_games/hollowknightsilksongns2e/16x9_HollowKnightSilksongNS2E.jpg",
+    "id": "silksong"
+  },
+  {
+    "title": "Phasmophobia",
+    "steamId": 739630,
+    "image": "phasmo.jpg",
+    "aliases": [
+      "phasmo"
+    ],
+    "source": "https://www.sector.sk/files/novinky/0/2025/6-4-16-17-95/phasmophobia-sa-docka-filmovej-image-705.jpg",
+    "id": "phasmo"
+  },
+  {
+    "title": "Subnautica",
+    "steamId": 264710,
+    "image": "subnautica.jpg",
+    "aliases": [
+      "Subnautica 1"
+    ],
+    "source": "https://wallpapers.com/images/hd/subnautica-4k-4000-x-2250-a4x4smgq7y5jc55m.jpg",
+    "id": "subnautica"
+  },
+  {
+    "title": "The Outer Worlds",
+    "steamId": 578650,
+    "image": "outerworlds.jpg",
+    "aliases": [
+      "outer worlds",
+      "The Outer Worlds 2019"
+    ],
+    "source": "https://d1079ywfijtdjs.cloudfront.net/images/obsidian/v2/games/outerworlds/outerworlds-keyart-2000w.jpg",
+    "id": "outerworlds"
+  },
+  {
+    "title": "Factorio",
+    "steamId": 427520,
+    "image": "factorio.jpg",
+    "aliases": [],
+    "source": "https://assets.nintendo.com/image/upload/c_fill%2Cw_1200/q_auto%3Abest/f_auto/dpr_2.0/store/software/switch/70010000056818/c700b4cc22a81c2099335d83fe379e9cdc6afd190a9985f74ba8f7e589f4ffd2",
+    "id": "factorio"
+  },
+  {
+    "title": "RimWorld",
+    "steamId": 294100,
+    "image": "rimworld.jpg",
+    "aliases": [],
+    "source": "https://cdn1.epicgames.com/offer/7051eadbb8c2435caf32a9bc0dc17936/rimworldwide_2560x1440-410a62ec21d44260409182e1174cce2e",
+    "id": "rimworld"
+  },
+  {
+    "title": "DAVE THE DIVER",
+    "steamId": 1868140,
+    "image": "dave.jpg",
+    "aliases": [
+      "Dave Diver"
+    ],
+    "source": "https://image.jeuxvideo.com/medias/171078/1710779483-9016-jaquette-avant.jpg",
+    "id": "dave"
+  },
+  {
+    "title": "Celeste",
+    "steamId": 504230,
+    "image": "celeste.jpg",
+    "aliases": [],
+    "source": "https://www.gamersdecide.com/sites/default/files/authors/u173240/celeste_official_cover_art.jpg",
+    "id": "celeste"
+  },
+  {
+    "title": "Inscryption",
+    "steamId": 1092790,
+    "image": "inscryption.jpg",
+    "aliases": [],
+    "source": "https://www.nintendo.com/eu/media/images/10_share_images/games_15/nintendo_switch_download_software_1/2x1_NSwitchDS_Inscryption.jpg",
+    "id": "inscryption"
+  },
+  {
+    "title": "Disco Elysium - The Final Cut",
+    "steamId": 632470,
+    "image": "discoelysium.jpg",
+    "aliases": [
+      "Disco Elysium"
+    ],
+    "source": "https://assets.nintendo.com/image/upload/q_auto%3Abest/f_auto/c_fill%2Cw_813/dpr_2.0/ncom/en_US/articles/2021/disco-elysium-the-final-cut-is-out-now-for-nintendo-switch/1280x720_Switch_News_disco",
+    "id": "discoelysium"
+  },
+  {
+    "title": "Dead Cells",
+    "steamId": 588650,
+    "image": "deadcells.jpg",
+    "aliases": [],
+    "source": "https://fanatical.imgix.net/product/original/96377ebb-31f3-48b8-9f8a-2f988d1782dc.jpeg?auto=compress",
+    "id": "deadcells"
+  },
+  {
+    "title": "Risk of Rain 2",
+    "steamId": 632360,
+    "image": "riskofrain2.jpg",
+    "aliases": [
+      "ror2",
+      "Risk of Rain II"
+    ],
+    "source": "https://www.nintendo.com/eu/media/images/10_share_images/games_15/nintendo_switch_4/H2x1_NSwitch_RiskOfRain2.jpg",
+    "id": "riskofrain2"
+  },
+  {
+    "title": "Deep Rock Galactic",
+    "steamId": 548430,
+    "image": "deeprockgalactic.jpg",
+    "aliases": [
+      "DRG"
+    ],
+    "source": "https://gaming-cdn.com/images/products/6323/orig/deep-rock-galactic-pc-jogo-steam-cover.jpg?v=1677690187",
+    "id": "deeprockgalactic"
+  },
+  {
+    "title": "Left 4 Dead 2",
+    "steamId": 550,
+    "image": "l4d2.jpg",
+    "aliases": [
+      "l4d2",
+      "left for dead 2"
+    ],
+    "source": "https://larepublica.cronosmedia.glr.pe/original/2022/07/23/62dc186233bc4476526302d7.jpg",
+    "id": "l4d2"
+  },
+  {
+    "title": "Garry's Mod",
+    "steamId": 4000,
+    "image": "gmod.jpg",
+    "aliases": [
+      "gmod",
+      "garrys mod"
+    ],
+    "source": "https://images.steamusercontent.com/ugc/577902434344931721/008058A54DFA47A2C11C3B7A44273F1AEA4990A5/?ima=fit&imcolor=%23000000&imh=5000&impolicy=Letterbox&imw=5000&letterbox=false",
+    "id": "gmod"
+  },
+  {
+    "title": "Team Fortress 2",
+    "steamId": 440,
+    "image": "tf2.jpg",
+    "aliases": [
+      "tf2"
+    ],
+    "source": "https://techraptor.net/sites/default/files/styles/image_header/public/2020-09/Team%20Fortress%202%20Key%20Art.jpg?itok=5AF3q7p2",
+    "id": "tf2"
+  },
+  {
+    "title": "Counter-Strike 2",
+    "steamId": 730,
+    "image": "cs2.jpg",
+    "aliases": [
+      "cs2",
+      "csgo",
+      "CS:GO",
+      "counter strike global offensive"
+    ],
+    "source": "https://staticg.sportskeeda.com/editor/2023/09/ae86c-16940440940847-1920.jpg",
+    "id": "cs2"
+  },
+  {
+    "title": "Rust",
+    "steamId": 252490,
+    "image": "rust.jpg",
+    "aliases": [],
+    "source": "https://fotografias-2.larazon.es/assets/videojuegos/2021/01/rust-portada.jpg?height=1069&width=1900",
+    "id": "rust"
+  },
+  {
+    "title": "Dead by Daylight",
+    "steamId": 381210,
+    "image": "dbd.jpg",
+    "aliases": [
+      "dbd"
+    ],
+    "source": "https://image.api.playstation.com/vulcan/ap/rnd/202203/1520/peZ5EkC9MxG97T8NF1HQDA9U.jpg",
+    "id": "dbd"
+  },
+  {
+    "title": "Cuphead",
+    "steamId": 268910,
+    "image": "cuphead.jpg",
+    "aliases": [],
+    "source": "https://img.gamemarket.com.br/general/general-1785547845654-505262323.webp",
+    "id": "cuphead"
+  },
+  {
+    "title": "The Forest",
+    "steamId": 242760,
+    "image": "theforest.jpg",
+    "aliases": [
+      "forest 1"
+    ],
+    "source": "https://imgrosetta.webtekno.com/file/459950/1200xauto.jpg",
+    "id": "theforest"
+  },
+  {
+    "title": "Valheim",
+    "steamId": 892970,
+    "image": "valheim.jpg",
+    "aliases": [],
+    "source": "https://a.storyblok.com/f/157036/3200x1834/c6f67b02d7/key-art-logo-s.png",
+    "id": "valheim"
+  },
+  {
+    "title": "Don't Starve Together",
+    "steamId": 322330,
+    "image": "dst.jpg",
+    "aliases": [
+      "dst",
+      "dont starve together"
+    ],
+    "source": "https://assets.nintendo.com/image/upload/q_auto/f_auto/c_fill%2Cw_1200/ncom/en_US/articles/2022/grab-a-friend-and-try-to-survive-in-don-t-starve-together/1920x1080_News_DST",
+    "id": "dst"
+  },
+  {
+    "title": "Among Us",
+    "steamId": 945360,
+    "image": "amongus.jpg",
+    "aliases": [],
+    "source": "https://imgix.bustle.com/uploads/image/2020/12/22/6d403e75-3007-43ec-b34d-1da0ba0b9d12-nintendoswitch_amongus_keyart.jpg",
+    "id": "amongus"
+  },
+  {
+    "title": "ULTRAKILL",
+    "steamId": 1229490,
+    "image": "ultrakill.jpg",
+    "aliases": [],
+    "source": "https://gaming-cdn.com/images/products/15729/orig/ultrakill-pc-spel-steam-cover.jpg?v=1706002294",
+    "id": "ultrakill"
+  },
+  {
+    "title": "Palworld",
+    "steamId": 1623730,
+    "image": "palworld.jpg",
+    "aliases": [],
+    "source": "https://playerone.tv/wp-content/uploads/2024/p1tv-images/source/jeux/palworld/palworld.jpeg",
+    "id": "palworld"
+  },
+  {
+    "title": "It Takes Two",
+    "steamId": 1426210,
+    "image": "ittakestwo.jpg",
+    "aliases": [
+      "it takes 2"
+    ],
+    "source": "https://avatars.mds.yandex.net/get-vthumb/212062/f3ec85a6144a0fa132419d87ae8777eb/800x450",
+    "id": "ittakestwo"
+  },
+  {
+    "title": "Split Fiction",
+    "steamId": 2001120,
+    "image": "splitfiction.jpg",
+    "aliases": [],
+    "source": "https://i0.wp.com/www.consolecreatures.com/wp-content/uploads/2024/12/Split-Fiction-Reveal.webp",
+    "id": "splitfiction"
+  },
+  {
+    "title": "Content Warning",
+    "steamId": 2881650,
+    "image": "contentwarning.jpg",
+    "aliases": [],
+    "source": "https://www.nintendo.com/eu/media/images/assets/nintendo_switch_2_games/contentwarning_1/16x9_ContentWarning.jpg",
+    "id": "contentwarning"
+  },
+  {
+    "title": "The Binding of Isaac: Rebirth",
+    "steamId": 250900,
+    "image": "isaac.jpg",
+    "aliases": [
+      "Binding of Isaac Rebirth",
+      "TBOI Rebirth",
+      "isaac rebirth"
+    ],
+    "source": "https://d.ibtimes.com/en/full/1998777/binding-isaac-rebirth.png",
+    "id": "isaac"
+  },
+  {
+    "title": "Lies of P",
+    "steamId": 1627720,
+    "image": "liesofp.jpg",
+    "aliases": [],
+    "source": "https://cdn1.epicgames.com/spt-assets/2212d4bd701a4dc1b0ef116c0aa34ed9/lies-of-p-155lt.jpg",
+    "id": "liesofp"
+  },
+  {
+    "title": "PEAK",
+    "steamId": 3527290,
+    "image": "peak.jpg",
+    "aliases": [],
+    "source": "https://i.kym-cdn.com/entries/icons/original/000/054/590/GtulnGeWgAAnE11.jpg",
+    "id": "peak"
+  },
+  {
+    "title": "Clair Obscur: Expedition 33",
+    "steamId": 1903340,
+    "image": "expedition33.jpg",
+    "aliases": [
+      "Expedition 33",
+      "Clair Obscur",
+      "COE33"
+    ],
+    "source": "https://www.absolutegamer.it/wp-content/uploads/2025/04/Clair-Obscur-Ann_06-09-24-1024x576-1-e1745525536748.jpg",
+    "id": "expedition33"
+  },
+  {
+    "title": "Return of the Obra Dinn",
+    "steamId": 653530,
+    "image": "obradinn.jpg",
+    "aliases": [
+      "Obra Dinn"
+    ],
+    "source": "https://gaming-cdn.com/images/products/15679/orig/return-of-the-obra-dinn-pc-jogo-steam-cover.jpg?v=1704902740",
+    "id": "obradinn"
+  },
+  {
+    "title": "The Case of the Golden Idol",
+    "steamId": 1677770,
+    "image": "goldenidol.jpg",
+    "aliases": [
+      "Golden Idol",
+      "Case of the Golden Idol"
+    ],
+    "source": "https://www.thegoldenidol.com/_astro/case_1280_720.DFszgP_k_Z1X289W.webp",
+    "id": "goldenidol"
+  }
+]

@@ -1,0 +1,140 @@
+import type {Database} from "../db/libsql.mjs";
+// Twitch is contacted only after explicit sign-in and return from the configured callback.
+export type TwitchEnv={TWITCH_CLIENT_ID?:string;TWITCH_CLIENT_SECRET?:string;TWITCH_REDIRECT_URI?:string};
+export type PublicUser={name:string;avatar:string};
+export type Account=PublicUser & {id:string};
+const cookieLifetime=45*60;
+const callback="/api/auth/twitch/callback";
+const idHost="https://id.twitch.tv/oauth2/";
+const noStore={"Cache-Control":"private, no-store","Referrer-Policy":"no-referrer","X-Content-Type-Options":"nosniff"};
+const random=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,"0")).join("");
+async function hash(value:string){
+ const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value));
+ return Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("")
+}
+export function configFor(req:Request,env:TwitchEnv){
+ const id=env.TWITCH_CLIENT_ID?.trim(), secret=env.TWITCH_CLIENT_SECRET?.trim(), redirect=env.TWITCH_REDIRECT_URI?.trim();
+ if(!id||!secret||!redirect)return null;
+ const url=new URL(req.url);
+ if(url.protocol!=="https:"&&!(url.protocol==="http:"&&["localhost","127.0.0.1"].includes(url.hostname)))return null;
+ if(redirect!==url.origin+callback)return null;
+ return {id,secret,redirect}
+}
+function cookieName(req:Request,kind:string){
+ return (new URL(req.url).protocol==="https:"?"__Host-":"")+"yrg_"+kind
+}
+function getCookie(req:Request,kind:string){
+ const prefix=cookieName(req,kind)+"=";
+ const raw=(req.headers.get("cookie")||"").split(";").map(s=>s.trim()).find(s=>s.startsWith(prefix))?.slice(prefix.length)||"";
+ return /^[a-f0-9]{64}$/.test(raw)?raw:""
+}
+function setCookie(req:Request,kind:string,value:string,seconds:number){
+ return cookieName(req,kind)+"="+value+"; Path=/; Max-Age="+seconds+"; HttpOnly; SameSite=Lax"+(new URL(req.url).protocol==="https:"?"; Secure":"")
+}
+function redirectTo(location:string,cookies:string[]=[]){
+ const headers=new Headers({...noStore,Location:location});
+ for(const cookie of cookies)headers.append("Set-Cookie",cookie);
+ return new Response(null,{status:303,headers})
+}
+const problem=(status:number,error:string)=>Response.json({error},{status,headers:noStore});
+export function fromSite(req:Request){
+ return req.headers.get("origin")===new URL(req.url).origin&&req.headers.get("sec-fetch-site")!=="cross-site"
+}
+// One indexed read for requests whose board hasn't changed. The client revision
+// is a hint only. The current server session is verified on every request.
+export async function sessionSnapshot(req:Request,db:Database,env:TwitchEnv){
+ const config=configFor(req,env), raw=getCookie(req,"session");
+ const digest=config&&raw?await hash(raw):"";
+ type Snapshot={revision:string;id:string|null;name:string|null;avatar:string|null};
+ const res=await db.prepare(`SELECT r.revision,p.id,p.name,p.avatar FROM poll_revision r
+  LEFT JOIN auth_sessions s ON s.digest=? AND s.client=? AND s.expires>?
+  LEFT JOIN twitch_profiles p ON p.id=s.user_id WHERE r.singleton=1`)
+  .bind(digest,config?.id||"",Date.now()).all<Snapshot>();
+ const row=res.results[0];
+ if(!row?.revision)throw Error("Database schema unavailable");
+ const account=row.id&&row.name&&row.avatar?{id:row.id,name:row.name,avatar:row.avatar}:null;
+ // Include session identity to avoid keeping another account's active checkmark.
+ const revision=await hash(JSON.stringify([row.revision,!!config,account?digest:"guest"]));
+ return {account,revision}
+}
+async function getJSON(url:string,init:RequestInit){
+ const res=await fetch(url,{...init,redirect:"error",cache:"no-store",signal:AbortSignal.timeout(8000)});
+ if(!res.ok)throw new Error("Provider unavailable");
+ return await res.json() as Record<string,unknown>
+}
+function avatarURL(value:unknown){
+ if(typeof value==="string"&&value.length<800){
+  try{
+   const url=new URL(value);
+   if(url.protocol==="https:"&&url.hostname==="static-cdn.jtvnw.net"&&!url.port&&!url.username&&!url.password)
+    return url.origin+url.pathname
+  }catch{}
+ }
+ return "/avatar.svg"
+}
+export async function auth(req:Request,db:Database,env:TwitchEnv){
+ const url=new URL(req.url),config=configFor(req,env);
+ if(url.pathname==="/api/auth/logout"){
+  if(req.method!=="POST")return problem(405,"Use POST to sign out.");
+  if(!fromSite(req))return problem(403,"Use the poll in this tab.");
+  const raw=getCookie(req,"session");
+  if(raw)await db.prepare("DELETE FROM auth_sessions WHERE digest=?").bind(await hash(raw)).all();
+  const headers=new Headers(noStore);
+  headers.append("Set-Cookie",setCookie(req,"session","",0));
+  headers.append("Set-Cookie",setCookie(req,"login","",0));
+  return Response.json({ok:true},{headers})
+ }
+ if(req.method!=="GET")return problem(405,"Use GET to sign in.");
+ if(!config)return problem(503,"Twitch sign-in has not been configured for this address.");
+ const now=Date.now();
+ if(url.pathname==="/api/auth/twitch"){
+  if(req.headers.get("sec-fetch-site")==="cross-site")return problem(403,"Sign in from the poll.");
+  const state=random(),browser=random();
+  await db.batch([
+   db.prepare("DELETE FROM auth_attempts WHERE expires<=?").bind(now),
+   db.prepare("DELETE FROM auth_sessions WHERE expires<=?").bind(now),
+   db.prepare("INSERT INTO auth_attempts (state_hash,browser_hash,expires) VALUES(?,?,?)").bind(await hash(state),await hash(browser),now+600000)
+  ]);
+  const params=new URLSearchParams({client_id:config.id,redirect_uri:config.redirect,response_type:"code",scope:"openid",state});
+  return redirectTo(idHost+"authorize?"+params,[setCookie(req,"login",browser,600)])
+ }
+ if(url.pathname!==callback)return problem(404,"Unknown sign-in route.");
+ const state=url.searchParams.get("state")||"", browser=getCookie(req,"login");
+ const clear=setCookie(req,"login","",0);
+ const failed=()=>redirectTo("/?auth=failed",[clear]);
+ if(!browser||!/^([0-9a-f]{64})$/.test(state))return failed();
+ // Consume this browser-bound login once, before any provider request.
+ const attempt=await db.prepare("DELETE FROM auth_attempts WHERE state_hash=? AND browser_hash=? AND expires>?")
+   .bind(await hash(state),await hash(browser),now).all();
+ if(attempt.meta.changes!==1)return failed();
+ if(url.searchParams.has("error"))return redirectTo("/?auth=cancelled",[clear]);
+ const code=url.searchParams.get("code");
+ if(!code||code.length>1024)return failed();
+ try{
+  const data=await getJSON(idHost+"token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},
+    body:new URLSearchParams({client_id:config.id,client_secret:config.secret,code,grant_type:"authorization_code",redirect_uri:config.redirect})});
+  if(typeof data.access_token!=="string"||!data.access_token)return failed();
+  // Use the provider's validated access-token subject. Never trust a browser ID, a decoded
+  // JWT payload, a display name, or a client-supplied profile URL.
+  const credentials={Authorization:"Bearer "+data.access_token};
+  const verified=await getJSON(idHost+"validate",{headers:credentials});
+  const id=verified.user_id;
+  if(verified.client_id!==config.id||typeof id!=="string"||!/^\d{1,32}$/.test(id))return failed();
+  const ttl=Math.min(cookieLifetime,Math.floor(Number(verified.expires_in))-10);
+  if(!Number.isFinite(ttl)||ttl<1)return failed();
+  const users=await getJSON("https://api.twitch.tv/helix/users",{headers:{...credentials,"Client-Id":config.id}});
+  const user=Array.isArray(users.data)&&users.data.length===1?users.data[0]:null;
+  if(!user||user.id!==id)return failed();
+  const label=user.display_name||user.login;
+  if(typeof label!=="string"||!label.trim())return failed();
+  const token=random(),old=getCookie(req,"session");
+  // Neither the access token nor the refresh token is stored in the database or the browser.
+  await db.batch([
+   db.prepare("INSERT INTO twitch_profiles (id,name,avatar) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,avatar=excluded.avatar")
+     .bind(id,label.trim().slice(0,80),avatarURL(user.profile_image_url)),
+   db.prepare("DELETE FROM auth_sessions WHERE digest=?").bind(await hash(old)),
+   db.prepare("INSERT INTO auth_sessions (digest,user_id,client,expires) VALUES(?,?,?,?)").bind(await hash(token),id,config.id,now+ttl*1000)
+  ]);
+  return redirectTo("/",[clear,setCookie(req,"session",token,ttl)])
+ }catch{return failed()}
+}
