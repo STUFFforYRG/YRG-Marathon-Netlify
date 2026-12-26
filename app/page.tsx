@@ -32,16 +32,19 @@ function VoterStrip({avatars}:{avatars?:string[]}){
    </div>
  </div>
 }
-function GameCard({game,rank,vote,busy}:{game:Standing;rank:number;vote:(button:HTMLButtonElement)=>void;busy:boolean}){
+function GameCard({game,rank,vote,busy,locked,signedIn}:{game:Standing;rank:number;vote:(button:HTMLButtonElement)=>void;busy:boolean;locked:boolean;signedIn:boolean}){
  const top=rank<=3;
+ const action=game.mine?"Voted. Undo vote for ": "Vote for ";
+ const hint=locked?"Undo your current vote first.":!signedIn?"Sign in with Twitch to vote.":game.mine?"Undo vote":"Vote";
  return <li className={["entry",top?"leader":"runner",game.mine?"voted":""].join(" ")} data-game={game.key} data-rank={rank} aria-label={"Rank "+rank+" · "+game.name} value={rank}>
   <div className="position"><span>{rank}</span></div>
   <div className="cover"><Picture key={game.art+top} item={game} small={!top}/></div>
   <div className="game-title"><h3 title={game.name}>{game.name}</h3><VoterStrip avatars={game.avatars}/></div>
   <div className="score"><strong key={game.score}>{fmt.format(game.score)}</strong> {game.score===1?"vote":"votes"}</div>
-  <button type="button" className="vote" onClick={e=>{if(!busy)vote(e.currentTarget)}} aria-disabled={busy} aria-pressed={game.mine}
-   aria-label={(game.mine?"Remove vote for ":"Vote for ")+game.name} title={game.mine?"Undo vote":"Vote"}>
-   <Check size={27} strokeWidth={game.mine?4:3} aria-hidden="true"/>
+  <button type="button" className="vote" onClick={e=>{if(!busy)vote(e.currentTarget)}} aria-disabled={busy||locked} aria-pressed={game.mine}
+   aria-label={action+game.name+(signedIn?"":". Sign in with Twitch")} aria-describedby={locked?"vote-limit":undefined} title={hint}>
+   {game.mine?<><span className="vote-status"><Check size={15} strokeWidth={3} aria-hidden="true"/>Voted</span>
+     <span className="vote-undo">Undo</span></>:"Vote"}
   </button>
  </li>
 }
@@ -104,7 +107,7 @@ function Suggest({games,submit,busy,error,initial=""}:{games:Standing[];submit:(
     return <button className={"match "+(highlight===i?"selected":"")} id={"option-"+i} type="button" key={item.key} onClick={()=>choose(item)} aria-disabled={busy}>
      <div className="mini"><Picture key={item.art} item={item} small/></div>
      <div><strong>{item.name}</strong><span>{existing?"#"+(index+1)+" · "+count(existing.score):isCustom?"Add without cover art":item.steamId?"Steam · "+item.steamId:"Game"}</span></div>
-     {existing?<b className="match-check"><Check aria-hidden="true" size={23} strokeWidth={existing.mine?4:3}/><span className="sr-only">{existing.mine?"Already voted":"Vote"}</span></b>:<b><Plus size={17}/>Add</b>}
+     {existing?<b className="match-check">{existing.mine?<><Check aria-hidden="true" size={16}/>Voted</>:"Vote"}</b>:<b><Plus size={17}/>Add</b>}
     </button>
    })}</div>
    {!identical&&term&&info.state==="local"&&!found.length&&!waiting&&<p className="hint">The extended catalog is offline. <button type="button" onClick={retry}>Try again</button></p>}
@@ -337,7 +340,8 @@ export default function Marathon(){
     </div>
    </div>
    {mine&&<div className="my-choice"><span>Your vote</span><strong>{mine.name}</strong>
-    <button className="undo-vote" type="button" aria-disabled={busy} onClick={()=>cast(mine,true)}>Undo</button></div>}
+    <button className="undo-vote" type="button" aria-disabled={busy} onClick={()=>cast(mine,true)}>Undo</button>
+    <span id="vote-limit">Undo to pick another game.</span></div>}
    {!games.length&&!filter.trim()&&<section className="empty-board" aria-live="polite">
     {state==="on"?<>
      <div className="empty-icon" aria-hidden="true"><Gamepad2 size={46} strokeWidth={1.7}/></div>
@@ -345,7 +349,11 @@ export default function Marathon(){
     </>:<p>{state==="down"?"Trying to reconnect to the poll…":"Loading standings…"}</p>}
    </section>}
    <ol className={"board"+(filter.trim()?" filtered":"")} ref={container} aria-label="Game standings" data-count={games.length} style={{"--rank-digits":String(games.length).length} as CSSProperties}>
-    {visible.map(({game,rank})=><GameCard key={game.key} rank={rank} game={game} busy={busy} vote={button=>cast(game,game.mine,false,button)}/>)}
+    {visible.map(({game,rank})=><GameCard key={game.key} rank={rank} game={game} busy={busy}
+      signedIn={!!user} locked={!!mine&&!game.mine}
+      vote={button=>mine&&!game.mine
+       ?setToast({message:"Undo your current vote first.",item:mine})
+       :cast(game,game.mine,false,button)}/>)}
    </ol>
    {!!filter.trim()&&(!visible.length||suggestions.length>0)&&<section className="also"><div className="also-header"><h3>{visible.length?"More games":"Suggest a game"}</h3><button type="button" onClick={e=>openPanel("suggest",e.currentTarget)}>Search full catalog</button></div>
    {suggestions.map(g=><button className="match" key={g.key} disabled={busy} onClick={e=>cast(g,false,true,e.currentTarget)}><div className="mini"><Picture item={g} small/></div><div><strong>{g.name}</strong><span>{g.steamId?"Steam · "+g.steamId:"New suggestion"}</span></div><b><Plus size={17}/>Add</b></button>)}
