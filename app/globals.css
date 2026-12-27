@@ -295,3 +295,13 @@ dialog p.error{color:#ff6369}
  .duel .contender h3{font-size:1.22rem}
  .duel .contender .score{font-size:.93rem}
 }
+
+/* Keep the header and tournament shortcuts reachable on narrow touch screens. */
+.yrg-manage a,.yrg-clock .yrg-instructions a{display:inline-flex;align-items:center;min-height:44px}
+.yrg-manage a:focus-visible{outline:2px solid white;outline-offset:3px}
+@media(max-width:720px){
+ .nav-actions .share,.nav-actions .signin,.nav-actions .signout,.twitch-link{min-width:44px;min-height:44px}
+ .nav{height:auto;min-height:64px;flex-wrap:wrap;gap:4px}
+ .nav-actions{margin-left:auto}
+ .my-choice .undo-vote{min-width:44px}
+}

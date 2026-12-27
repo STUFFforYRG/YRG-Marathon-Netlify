@@ -135,6 +135,23 @@ async function checkManual(guest,alice,other,bob){
  const live=await other.poll();
  assert.equal(live.games.length,16);
  assert.equal((await cast(other,ctl.event,live.games[1])).status,409);
+ // The admin can restart the original 180 seconds after an adjustment.
+ assert.equal(ctl.restartSeconds,180);
+ ctl=await post(bob,{action:"restart",match:0},ctl.version);
+ assert.equal(ctl.event.ends,eventClock+180000);
+ assert.deepEqual((await other.poll()).games,live.games);
+ const opening=ctl.event;
+ const reset={action:"resetVotes",match:0,confirm:"RESET OPEN",version:ctl.version};
+ const race=await Promise.all([alice.post(path,reset),bob.post(path,reset)]);
+ assert.deepEqual(race.map(r=>r.status).sort(),[200,409]);
+ ctl=(await own(alice)).control;
+ assert.equal(ctl.event.ends,opening.ends);
+ assert.notEqual(ctl.event.ballot,opening.ballot);
+ const empty=await other.poll();
+ assert.equal(empty.games.length,16);
+ assert(empty.games.every(g=>!g.score&&!g.avatars.length&&!g.mine));
+ assert.equal((await cast(other,opening,live.games[0])).status,409);
+ assert.equal((await cast(other,ctl.event,live.games[0])).status,200);
  eventClock=ctl.event.ends;
  const closed=await guest.poll();
  assert.equal(closed.event.next,1);
@@ -159,10 +176,27 @@ async function checkManual(guest,alice,other,bob){
    assert.equal((await cast(bob,e,b.right,"remove")).status,200);
    assert.equal((await cast(bob,e,b.right)).status,200);
   }
+  // Exercise the real HTTP route on each round boundary, including the final.
+  if([1,9,13,15].includes(id)){
+   const cmd={action:"resetVotes",match:id,confirm:"RESET BATTLE "+id};
+   assert.equal((await bob.post(path,{...cmd,version:ctl.version})).status,403);
+   assert.equal((await alice.post(path,{...cmd,version:ctl.version,confirm:"RESET OPEN"})).status,400);
+   eventClock+=1000;
+   ctl=await post(alice,{action:"restart",match:id},ctl.version);
+   assert.equal(ctl.event.ends,eventClock+seconds*1000);
+   assert((await bob.poll()).games[1].mine);
+   ctl=await post(alice,cmd,ctl.version);
+   assert.equal(ctl.event.ends,eventClock+seconds*1000);
+   assert.deepEqual(ctl.event.seeds,e.seeds);
+   assert.deepEqual(ctl.event.battles.slice(0,id-1),e.battles.slice(0,id-1));
+   assert((await bob.poll()).games.every(g=>!g.score&&!g.mine&&!g.avatars.length));
+   assert.equal((await cast(bob,e,b.left)).status,409);
+   assert.equal((await cast(bob,ctl.event,b.right)).status,200);
+  }
   const fresh=await bob.poll();
   assert.equal(fresh.games[1].mine,true);
   assert.equal(fresh.games[1].avatars[0],bob.profile.avatar);
-  eventClock=e.ends;
+  eventClock=ctl.event.ends;
   const res=await guest.get("/api/poll",{"x-yrg-revision":fresh.revision});
   const done=await res.json();
   assert.equal(done.event.status,id<15?"waiting":"finished");
@@ -173,7 +207,7 @@ async function checkManual(guest,alice,other,bob){
  assert.equal(mock.calls.unexpected,0);
  assert.equal(mock.issues.length,0);
  Object.assign(stats,{manual:true,adminRoute:true,verifiedReturn:true,logins:mock.calls.token,
-  grantRevoke:true,concurrentStarts:true,explicitBattles:15,automaticStarts:0});
+  grantRevoke:true,concurrentStarts:true,restartAndReset:[0,1,9,13,15],explicitBattles:15,automaticStarts:0});
 }
 async function checkTournament(guest,alice,other,bob){
  const path="/api/poll";

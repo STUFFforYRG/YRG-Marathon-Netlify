@@ -1,12 +1,14 @@
 "use client";
 
-import {useState,useEffect,useCallback,useRef} from "react";
+import {useState,useEffect,useCallback,useRef,useId} from "react";
 import {ArrowLeft,Check,Play,ShieldCheck,Timer} from "lucide-react";
 import type {Person,AdminState,Command,Control,Plan} from "../../poll/manual-types";
 import type {Battle,Seed} from "../../poll/tournament";
 import {readAdmin,sendAdmin} from "../../poll/admin-client";
 import {asset} from "../../poll/client";
 import {sources} from "../../poll/catalog";
+import {AddressNotice,addressDenied,sampleTime} from "../SessionStatus";
+import {parts,checkDuration,type Duration} from "./duration";
 import "./admin.css";
 
 type Intent<T> = T extends unknown ? Omit<T,"version"> : never;
@@ -15,28 +17,38 @@ type Props = {control:Control;disabled:boolean;run:Run};
 type Notice={text:string;error?:boolean};
 const rounds=["Round of 16","Quarterfinals","Semifinals","Final"];
 const index=(n:number)=>n<=8?0:n<=12?1:n<=14?2:3;
-const planned=(plan:Plan,n:number)=>n===0?3600:plan.overrides[n]??plan.defaults[index(n)];
+const planned=(plan:Plan,n:number)=>n===0?0:plan.overrides[n]??plan.defaults[index(n)];
 const pad=(n:number)=>String(n).padStart(2,"0");
 function format(n:number){
  return (n>=3600?Math.floor(n/3600)+":":"")+pad(Math.floor(n/60)%60)+":"+pad(n%60);
 }
-const parts=(n:number)=>({min:String(Math.floor(n/60)),sec:pad(n%60)});
-type Duration=ReturnType<typeof parts>;
-function seconds({min,sec}:Duration){
- if(!/^\d{1,4}$/.test(min)||!/^\d{1,2}$/.test(sec)||Number(sec)>=60)return 0;
- const total=Number(min)*60+Number(sec);
- return total<=86400?total:0;
-}
-
-function DurationFields({label,value,onChange,disabled}:{label:string;value:Duration;onChange:(time:Duration)=>void;disabled:boolean}){
- return <div className="mc-time" role="group" aria-label={label}>
-  {(["min","sec"] as const).map(key=><label key={key}>
-   <input type="text" inputMode="numeric" autoComplete="off" maxLength={key==="min"?4:2}
-    aria-label={label+" "+(key==="min"?"minutes":"seconds")} aria-invalid={!seconds(value)}
-    disabled={disabled} value={value[key]} onFocus={e=>e.currentTarget.select()}
-    onChange={e=>onChange({...value,[key]:e.target.value})}/>
-   <span>{key}</span>
-  </label>)}
+const seconds=(time:Duration)=>checkDuration(time).seconds;
+type FieldProps={
+ label:string;value:Duration;onChange:(time:Duration)=>void;disabled:boolean;
+ prompt?:boolean;focusFirst?:boolean;
+};
+function DurationFields({label,value,onChange,disabled,prompt,focusFirst}:FieldProps){
+ const id=useId();
+ const first=useRef<HTMLInputElement>(null);
+ useEffect(()=>{if(focusFirst)first.current?.focus()},[focusFirst]);
+ const result=checkDuration(value);
+ const initial=prompt&&!value.min&&!value.sec;
+ const message=initial?"":result.both||[result.min,result.sec].filter(Boolean).join(" ");
+ return <div className="mc-fields">
+  <div className="mc-time" role="group" aria-label={label}>
+   {(["min","sec"] as const).map(key=>{
+    const invalid=!initial&&!!(result.both||result[key]);
+    return <label key={key}>
+     <input ref={key==="min"?first:undefined} type="text" inputMode="numeric" autoComplete="off"
+      aria-label={label+" "+(key==="min"?"minutes":"seconds")} placeholder="0"
+      aria-invalid={invalid} aria-describedby={invalid?id:undefined}
+      disabled={disabled} value={value[key]} onFocus={e=>e.currentTarget.select()}
+      onChange={e=>onChange({...value,[key]:e.target.value})}/>
+     <span>{key}</span>
+    </label>;
+   })}
+  </div>
+  <p id={id} className="mc-error mc-validation" aria-live="polite" aria-atomic="true">{message}</p>
  </div>;
 }
 
@@ -59,8 +71,9 @@ function Team({game,points}:{game:Seed;points?:number}){
 
 // Keep confirmations next to the affected control. No hidden submit button
 // or native popup can start another battle or grant access.
-function Confirm({label,confirm,detail,disabled,commit}:{label:string;confirm:string;detail:string;disabled:boolean;commit:()=>Promise<boolean>}){
+function Confirm({label,confirm,detail,account,disabled,commit}:{account:string;label:string;confirm:string;detail:string;disabled:boolean;commit:()=>Promise<boolean>}){
  const [asking,ask]=useState(false);
+ const description=useId();
  const first=useRef<HTMLButtonElement>(null),action=useRef<HTMLButtonElement>(null);
  const restore=useRef(false);
  function cancel(){ask(false)}
@@ -70,11 +83,70 @@ function Confirm({label,confirm,detail,disabled,commit}:{label:string;confirm:st
    restore.current=asking;
  },[asking]);
  return <div className="mc-confirm" onKeyDown={e=>{if(asking&&e.key==="Escape"){e.preventDefault();cancel()}}}>
-   {!asking?<button ref={first} type="button" className="mc-danger" disabled={disabled} onClick={()=>ask(true)}>{label}</button>:
-    <><p role="status">{detail}</p><div className="mc-row">
-     <button ref={action} type="button" disabled={disabled} onClick={cancel}>Cancel</button>
-     <button type="button" className="mc-danger" disabled={disabled} onClick={async()=>{await commit();ask(false)}}>{confirm}</button>
+   {!asking?<button ref={first} type="button" aria-label={label+" admin access for "+account} className="mc-danger" disabled={disabled} onClick={()=>ask(true)}>{label}</button>:
+    <><p id={description} role="status">{detail}</p><div className="mc-row">
+     <button ref={action} type="button" aria-describedby={description} aria-label={"Cancel revocation for "+account} disabled={disabled} onClick={cancel}>Cancel</button>
+     <button type="button" className="mc-danger" aria-label={confirm+" for "+account} aria-describedby={description} disabled={disabled} onClick={async()=>{await commit();ask(false)}}>{confirm}</button>
     </div></>}
+ </div>;
+}
+// Only one action can be armed. ActivePanel remounts this form if the
+// control revision changes or the session goes offline, locks or expires.
+function RunningTools({control,run,disabled,adjust}:Props&{adjust:()=>void}){
+ const {event,restartSeconds}=control;
+ const match=event.match,scope=match===0?"open voting":"battle "+match;
+ const phrase=match===0?"RESET OPEN":"RESET BATTLE "+match;
+ const canRestart=!!restartSeconds&&Number.isSafeInteger(restartSeconds)&&restartSeconds>0&&restartSeconds<=86400;
+ const [intent,arm]=useState<"restart"|"resetVotes"|"close"|null>(null);
+ const [typed,type]=useState("");
+ const action=useRef<HTMLButtonElement>(null),field=useRef<HTMLInputElement>(null);
+ const restart=useRef<HTMLButtonElement>(null),reset=useRef<HTMLButtonElement>(null),close=useRef<HTMLButtonElement>(null);
+ const restore=useRef<typeof intent>(null);
+ useEffect(()=>{
+   if(intent==="resetVotes")field.current?.focus();
+   else if(intent)action.current?.focus();
+   else if(restore.current){
+    const target=restore.current==="restart"?restart:restore.current==="resetVotes"?reset:close;
+    target.current?.focus();
+   }
+   restore.current=intent;
+ },[intent]);
+ function cancel(){arm(null);type("")}
+ const clearing=intent==="resetVotes",restarting=intent==="restart";
+ const locked=disabled||(clearing&&typed!==phrase)||(restarting&&!canRestart);
+ async function commit(){
+   if(!intent||locked)return;
+   if(intent==="resetVotes")await run({action:"resetVotes",match,confirm:typed},"Votes cleared for "+scope+". The timer is unchanged.");
+   else if(intent==="restart")await run({action:"restart",match},"Timer restarted. Votes kept.");
+   else await run({action:"close",match},"Voting closed.");
+   cancel();
+ }
+ return <div className="mc-tools" onKeyDown={e=>{if(intent&&e.key==="Escape"){e.preventDefault();cancel()}}}>
+   {!intent?<><div className="mc-row">
+     <button id="adjust-timer" type="button" disabled={disabled} onClick={adjust}><Timer size={17}/>Adjust timer</button>
+     <button ref={restart} id="restart-timer" type="button" disabled={disabled||!canRestart} onClick={()=>arm("restart")}>Restart timer</button>
+     <button ref={close} type="button" disabled={disabled} onClick={()=>arm("close")}>End voting early</button>
+    </div>
+    <div className="mc-reset-row">
+     <p>{canRestart?"Restart gives "+scope+" another "+format(restartSeconds!)+" and keeps votes.":"Use Adjust timer to set the time left."} Reset clears votes for {scope} only.</p>
+     <button ref={reset} id="reset-votes" type="button" className="mc-danger" disabled={disabled} onClick={()=>arm("resetVotes")}>Reset votes</button>
+    </div></>:
+    <div className="mc-confirm mc-period-confirm">
+     <p id="mc-effect" role="status">{clearing?
+       <>Permanently clear all votes and voter avatars for <strong>{scope}</strong>, including votes received before the reset takes effect? Everyone can vote again. The timer keeps running. {match===0?"Nominated games stay. The top 16 can change.":"Qualifying votes and earlier results stay."} The regular poll is untouched. {match===0?"With no new votes, earlier nominations rank first.":"At 0–0 the higher original seed wins."} Restart the timer first if voters need more time.</>:
+       restarting?<><strong>Restart {scope} at {format(restartSeconds!)}?</strong> This replaces the remaining time. All votes stay. No other timer changes.</>:
+       <>Close {scope} now and keep the votes already cast?</>}</p>
+     {clearing&&<label className="mc-phrase">Type <strong>{phrase}</strong> to confirm
+      <input value={typed} onChange={e=>type(e.target.value)} ref={field} type="text" autoComplete="off"
+        aria-describedby="mc-effect" disabled={disabled} spellCheck={false} maxLength={40}/>
+     </label>}
+     <div className="mc-row">
+      <button type="button" ref={action} disabled={disabled} aria-describedby="mc-effect" onClick={cancel}>Cancel</button>
+      <button type="button" className={restarting?"mc-primary":"mc-danger"} disabled={locked} aria-describedby="mc-effect" onClick={commit}>
+       {clearing?"Clear current votes":restarting?"Restart now":"End now"}
+      </button>
+     </div>
+    </div>}
  </div>;
 }
 function ActivePanel({control,run,disabled,now}:{now:number}&Props){
@@ -84,23 +156,34 @@ function ActivePanel({control,run,disabled,now}:{now:number}&Props){
  const battle=id&&id>0?event.battles[id-1]:undefined;
  const remaining=Math.ceil(Math.max(event.ends-now,0)/1000);
  const [edit,toggle]=useState(false);
- const [duration,setDuration]=useState(()=>parts(running?Math.max(1,remaining):planned(plan,id??0)));
+ const returnToAdjust=useRef(false);
+ function abandon(){
+   returnToAdjust.current=true;
+   toggle(false);
+ }
+ useEffect(()=>{
+   if(!edit&&returnToAdjust.current){
+     returnToAdjust.current=false;
+     document.getElementById("adjust-timer")?.focus();
+   }
+ },[edit]);
+ const [duration,setDuration]=useState(()=>!running&&id===0?{min:"",sec:""}:parts(running?Math.max(1,remaining):planned(plan,id??0)));
  const total=seconds(duration);
  const numbers=event.count+" "+(event.count===1?"game":"games")+" nominated";
  const opening=id===0;
- const start=opening?(event.last===0?"Reopen voting":"Start open voting"):id===1?"Start tournament · Battle 1":"Start battle "+id;
- const title=done?"Tournament finished":opening?"Open voting":(battle?.round||"Battle")+" · "+id+" of 15";
+ const start="Start timer";
+ const title=done?"Tournament finished":opening?"Open voting":(battle?.round||"Tournament")+" · Battle "+id+" of 15";
  const label=running?"Time remaining":opening?"Voting duration":"Battle "+id+" duration";
  const locked=disabled||(running&&remaining===0);
  const previous=event.last>0?event.battles[event.last-1]:null;
  return <section className="mc-panel mc-main">
   <div className="mc-row mc-separated">
-   <span className={"mc-state "+event.status}><i/>{running?(remaining?"Running":"Closing"):done?"Finished":"Waiting"}</span>
+   <span role="status" className={"mc-state "+event.status}><i/>{running?(remaining?"Running":"Closing"):done?"Finished":"Waiting"}</span>
    <span className="mc-muted">{numbers}</span>
   </div>
-  <h2>{title}</h2>
+  <h2 id="current-period" tabIndex={-1}>{title}</h2>
   {done?<>{event.champion?<Team game={event.champion}/>:<p>No winner.</p>}</>:<>
-    {running?<div role="timer" aria-label={label} className={"mc-count"+(remaining<=60?" urgent":"")}>{format(remaining)}</div>:
+    {running&&remaining>0?<div role="timer" aria-label={opening?"Time left in open voting":"Time left in battle "+id} aria-live="off" className={"mc-count"+(remaining<=60?" urgent":"")}>{format(remaining)}</div>:
      previous?.winner?<p><strong>{previous.winner.name}</strong> won battle {previous.id}{previous.tie?" on the original seed tiebreak":""}.</p>:null}
     {battle?.left&&battle.right&&<div className="mc-teams">
       <Team key={battle.left.key} game={battle.left} points={running?battle.votes[0]:undefined}/>
@@ -110,25 +193,25 @@ function ActivePanel({control,run,disabled,now}:{now:number}&Props){
       "Voting closed. Reopen to collect "+Math.max(0,16-event.count)+" more distinct games. All votes carry over.":
       "Chat gets one vote per Twitch account. Nominating a game counts as that vote."}</p>}
     {id===1&&!running&&<p>The top 16 are locked in. Start battle 1 when chat is ready.</p>}
-    {running&&!edit?<div className="mc-tools">
-      <button type="button" disabled={locked} onClick={()=>{setDuration(parts(Math.min(86400,Math.max(1,remaining))));toggle(true)}}><Timer size={17}/>Adjust timer</button>
-      <Confirm disabled={locked} label="End voting early" confirm="End now"
-        detail={"Close "+(opening?"open voting":"battle "+id)+" now and keep the votes already cast?"}
-        commit={()=>run({action:"close",match:event.match},"Voting closed.")}/>
-    </div>:id!==null&&<div className="mc-editor">
+    {running&&!edit?<RunningTools key={[control.version,locked,event.ballot].join("-")}
+      control={control} run={run} disabled={locked}
+      adjust={()=>{setDuration(parts(Math.min(86400,Math.max(1,remaining))));toggle(true)}}/>:id!==null&&<div className="mc-editor" onKeyDown={e=>{
+       if(edit&&e.key==="Escape"&&!e.nativeEvent.isComposing){e.preventDefault();abandon()}
+     }}>
       <div className="mc-row mc-separated"><strong>{running?"New time left":label}</strong>
         {!running&&id>0&&<span className="mc-muted">{plan.overrides[id]?"Custom timer":"Round default"} · {format(planned(plan,id))}</span>}
       </div>
       <div className="mc-row">
-       <DurationFields label={running?"New time left":label} value={duration} onChange={setDuration} disabled={locked}/>
+       <DurationFields label={running?"New time left":label} prompt={opening&&!running} focusFirst={edit} value={duration} onChange={setDuration} disabled={locked}/>
        <button type="button" className="mc-primary" disabled={locked||!total} onClick={async()=>{
         if(await run({action:running?"adjust":"start",match:id,seconds:total},running?"Time remaining updated.":(opening?"Open voting":"Battle "+id)+" started."))toggle(false)
        }}>{!running&&<Play size={15} fill="currentColor"/>}{running?"Set time left":start}</button>
-       {running&&<button type="button" onClick={()=>toggle(false)} disabled={locked}>Cancel</button>}
+       {running&&<button type="button" onClick={abandon} disabled={locked}>Cancel</button>}
       </div>
-      {!total?<p className="mc-error">Enter 1 second to 24 hours, with seconds from 0 to 59.</p>:
+      {opening&&!running&&!duration.min&&!duration.sec?<p>Set the duration, then press {start} to {event.last===0?"reopen":"start"} open voting.</p>:
+       !total?null:
        <p>{running?"This replaces the time left when the server accepts the change. Votes stay in place.":
-        "At zero, voting closes. "+(id===15?"The winner is final.":"The next battle waits for an admin.")}</p>}
+        "Start timer "+(opening?(event.last===0?"reopens voting":"opens voting"):"starts battle "+id)+" for "+format(total)+". At zero, voting closes. "+(id===15?"The winner is final.":"The next battle waits for an admin.")}</p>}
     </div>}
   </>}
  </section>
@@ -136,16 +219,19 @@ function ActivePanel({control,run,disabled,now}:{now:number}&Props){
 function DefaultPanel({control,run,disabled}:Props){
  const {plan,event}=control;
  const [times,setTimes]=useState(()=>plan.defaults.map(parts));
- const draft=times.map(seconds);
+ // A round can lock while another admin starts its last match. Never
+ // validate or submit a stale draft from a row the user can no longer edit.
+ const frozen=(i:number)=>[8,12,14,15][i]<=event.last;
+ const current=times.map((time,i)=>frozen(i)?parts(plan.defaults[i]):time);
+ const draft=current.map(seconds);
  const changed=draft.some((n,i)=>n!==plan.defaults[i]);
- return <section className="mc-panel mc-rounds"><h2>Round defaults</h2>
+ return <section className="mc-panel mc-rounds"><h2 id="round-defaults" tabIndex={-1}>Round defaults</h2>
    <p>Time per battle. Saved changes apply to upcoming battles without custom timers.</p>
    {rounds.map((name,i)=><div className="mc-round" key={name}>
      <strong>{name}</strong>
-     <DurationFields label={name} value={times[i]} disabled={disabled||[8,12,14,15][i]<=event.last}
+     <DurationFields label={name} value={current[i]} disabled={disabled||frozen(i)}
        onChange={time=>setTimes(old=>old.map((v,k)=>k===i?time:v))}/>
    </div>)}
-   {draft.includes(0)&&<p className="mc-error">Use 1 second to 24 hours. The seconds field goes up to 59.</p>}
    <div className="mc-row"><button type="button" disabled={disabled||!changed||draft.includes(0)}
      onClick={()=>run({action:"defaults",seconds:draft},"Round defaults saved.")}><Check size={16}/>Save defaults</button>
     {changed&&<button type="button" disabled={disabled} onClick={()=>setTimes(plan.defaults.map(parts))}>Discard</button>}
@@ -158,6 +244,18 @@ const matchup=(b:Battle)=>[b.left,b.right].map((game,i)=>game?.name||
 function BattleLine({battle:b,control,disabled,run}:Props&{battle:Battle}){
  const {event,plan}=control;
  const [editing,edit]=useState(false);
+ const trigger=useRef<HTMLButtonElement>(null);
+ const returnToTrigger=useRef(false);
+ function cancel(){
+   returnToTrigger.current=true;
+   edit(false);
+ }
+ useEffect(()=>{
+   if(!editing&&returnToTrigger.current){
+     returnToTrigger.current=false;
+     trigger.current?.focus();
+   }
+ },[editing]);
  const n=planned(plan,b.id);
  const [draft,setDraft]=useState(()=>parts(n));
  const active=b.id===event.match,closed=!active&&b.id<=event.last;
@@ -167,7 +265,9 @@ function BattleLine({battle:b,control,disabled,run}:Props&{battle:Battle}){
  const save=async(value:number|null)=>{
    if(await run({action:"override",match:b.id,seconds:value},label+(value?" timer saved.":" uses its round default.")))edit(false);
  };
- return <li className={active?"is-active":next?"is-next":""}>
+ return <li className={active?"is-active":next?"is-next":""} onKeyDown={e=>{
+   if(editing&&e.key==="Escape"&&!e.nativeEvent.isComposing){e.preventDefault();cancel()}
+ }}>
    <div className="mc-slot">
      <b className="mc-num">{pad(b.id)}</b>
      <div className="mc-pair"><strong>{matchup(b)}</strong>
@@ -178,16 +278,15 @@ function BattleLine({battle:b,control,disabled,run}:Props&{battle:Battle}){
         <><span>{format(n)}</span><small>{custom?"Custom":"Default"}</small></>}
      </div>
      {closed||active?<span className="mc-locked">{active?"Live":b.tie?"Tiebreak":"Final"}</span>:
-      <button type="button" disabled={disabled} aria-expanded={editing} aria-label={(editing?"Cancel editing ":"Edit ")+label+" timer"}
-       onClick={()=>{edit(!editing);setDraft(parts(n))}}>{editing?"Cancel":"Edit"}</button>}
+      <button type="button" ref={trigger} id={"edit-battle-"+b.id} disabled={disabled} aria-expanded={editing} aria-controls={editing?"editor-"+b.id:undefined} aria-label={(editing?"Cancel editing ":"Edit ")+label+" timer"}
+       onClick={()=>{if(editing)cancel();else{setDraft(parts(n));edit(true)}}}>{editing?"Cancel":"Edit"}</button>}
    </div>
-   {editing&&!closed&&!active&&<div className="mc-inline">
+   {editing&&!closed&&!active&&<div className="mc-inline" id={"editor-"+b.id}>
      <div className="mc-row">
-       <DurationFields label={label+" custom timer"} value={draft} onChange={setDraft} disabled={disabled}/>
-       <button type="button" className="mc-primary" disabled={disabled||!seconds(draft)||custom&&seconds(draft)===n} onClick={()=>save(seconds(draft))}>Save timer</button>
-       {custom&&<button type="button" disabled={disabled} onClick={()=>save(null)}>Use default · {format(plan.defaults[index(b.id)])}</button>}
+       <DurationFields focusFirst label={label+" custom timer"} value={draft} onChange={setDraft} disabled={disabled}/>
+       <button type="button" className="mc-primary" aria-label={"Save timer for "+label} disabled={disabled||!seconds(draft)||custom&&seconds(draft)===n} onClick={()=>save(seconds(draft))}>Save timer</button>
+       {custom&&<button type="button" aria-label={"Use default "+format(plan.defaults[index(b.id)])+" for "+label} disabled={disabled} onClick={()=>save(null)}>Use default · {format(plan.defaults[index(b.id)])}</button>}
      </div>
-     {!seconds(draft)&&<p className="mc-error">Use 1 second to 24 hours, with seconds from 0 to 59.</p>}
    </div>}
  </li>;
 }
@@ -199,8 +298,9 @@ function AccessPanel({control,owner,run,disabled,refresh}:Props&{owner:Person;re
  const admins=control.admins??[];
  const valid=/^[1-9]\d{0,31}$/.test(id);
  const exists=admins.some(a=>a.id===id);
+ const unavailable=busy||disabled||!valid||id===owner.id||exists;
  async function lookup(){
-  if(busy||disabled||!valid)return;
+  if(unavailable)return;
   checking(true);show(undefined);warn("");
   try{
    const data=await readAdmin(id);
@@ -213,32 +313,33 @@ function AccessPanel({control,owner,run,disabled,refresh}:Props&{owner:Person;re
  return <section className="mc-panel mc-access">
   <div>
    <h2><ShieldCheck size={20}/>Manage admins</h2>
-   <p>Admins run timers. Only you can grant or revoke access.</p>
+   <p>Admins can start and restart timers, close voting and reset the current votes. Only you can grant or revoke access.</p>
    <p>Ask them to sign in at <strong>/admin</strong> and send their numeric Twitch ID.</p>
    <form className="mc-search" onSubmit={e=>{e.preventDefault();void lookup()}}>
     <input placeholder="Twitch ID" aria-label="Twitch ID to verify" type="text" inputMode="numeric" autoComplete="off"
-      maxLength={32} value={id} disabled={busy||disabled}
+      id="admin-lookup" aria-invalid={!!id&&!valid} aria-describedby="lookup-status"
+      value={id} readOnly={busy} disabled={disabled}
       onChange={e=>{setId(e.target.value.trim());show(undefined);warn("")}}/>
-    <button type="submit" disabled={!valid||busy||disabled||id===owner.id||exists}>{busy?"Checking…":"Find account"}</button>
+    <button type="submit" disabled={unavailable}>{busy?"Checking…":"Find account"}</button>
    </form>
-   <div role="status">
+   <div id="lookup-status" role="status">
     {problem?<p className="mc-error">{problem}</p>:id===owner.id?<p>Owner access is fixed.</p>:exists?<p>Already an admin.</p>:
-     id&&!valid?<p>Enter their numeric Twitch ID.</p>:result===null?<p>No matching sign-in. Have them sign in first.</p>:null}
+     id&&!valid?<p>Enter a numeric Twitch ID of up to 32 digits, with no leading zero.</p>:result?<p>Found {result.name} (ID {result.id}). Check the account below.</p>:result===null?<p>No matching sign-in. Have them sign in first.</p>:null}
    </div>
    {result&&result.id===id&&!exists&&id!==owner.id&&<div className="mc-result">
       <Profile person={result}/>
       <p>Check this ID with {result.name} before granting access.</p>
-      <button type="button" disabled={disabled||busy} className="mc-primary" onClick={async()=>{
+      <button type="button" disabled={disabled||busy} aria-label={"Grant admin access to "+result.name+", ID "+result.id} className="mc-primary" onClick={async()=>{
         if(await run({action:"grant",id:result.id},result.name+" is now an admin.")){show(undefined);setId("")}
       }}>Grant admin access</button>
     </div>}
   </div>
   <div className="mc-roster">
-    <h3>Admins ({admins.length})</h3>
+    <h3 id="admin-roster" tabIndex={-1}>Admins ({admins.length})</h3>
     {!admins.length&&<p>You’re the only person who can run the tournament.</p>}
     {admins.map(person=><div className="mc-member" key={person.id}>
        <Profile person={person}/>
-       <Confirm disabled={disabled} label="Revoke" confirm="Revoke access"
+       <Confirm disabled={disabled} label="Revoke" confirm="Revoke access" account={person.name+", ID "+person.id}
         detail={"Remove "+person.name+" (ID "+person.id+") from the admin list?"}
         commit={()=>run({action:"revoke",id:person.id},"Admin access revoked.")}/>
     </div>)}
@@ -249,14 +350,38 @@ export default function AdminPage(){
  const [data,setData]=useState<AdminState|null>(null),[now,setNow]=useState(0);
  const [saving,setSaving]=useState(false),[offline,setOffline]=useState(false);
  const [notice,notify]=useState<Notice|null>(null);
+ const [blocked,setBlocked]=useState(false);
  const stamp=useRef({server:0,local:0});
  const busy=useRef(false),reading=useRef(false),generation=useRef(0);
  const state=useRef<AdminState|null>(null);
+ // Move focus only for a local action or loss of the previously focused controls.
+ const focusNext=useRef("");
+ useEffect(()=>{
+   if(!saving&&focusNext.current){
+     const target=focusNext.current;
+     focusNext.current="";
+     const node=document.getElementById(target);
+     node?.focus();
+   }
+ },[data,saving]);
  const apply=useCallback((fresh:AdminState)=>{
-   if(fresh.me?.id!==state.current?.me?.id||fresh.role!==state.current?.role)notify(null);
-   stamp.current={server:fresh.serverNow,local:performance.now()};
+   const previous=state.current;
+   if(fresh.me?.id!==previous?.me?.id||fresh.role!==previous?.role){
+     notify(null);
+     if(previous&&document.activeElement?.closest(".mc-grid, .mc-access, .mc-history, .mc-topline, .mc-gate")){
+       focusNext.current=fresh.control?"current-period":"access-gate";
+     }
+   }else if(previous?.control&&fresh.control&&document.activeElement?.closest(".mc-main")&&
+      (previous.control.event.match!==fresh.control.event.match||previous.control.event.ends!==fresh.control.event.ends)){
+     focusNext.current="current-period";
+   }
+   const local=performance.now();
+   const estimate=stamp.current.server+Math.max(0,local-stamp.current.local);
+   const server=sampleTime(state.current?.control?.event,fresh.control?.event,estimate,fresh.serverNow);
+   stamp.current={server,local};
+   setBlocked(false);
    state.current=fresh;
-   setData(fresh);setNow(fresh.serverNow);setOffline(false);
+   setData(fresh);setNow(server);setOffline(false);
  },[]);
  const refresh=useCallback(async()=>{
    if(reading.current||busy.current||document.hidden)return;
@@ -265,26 +390,31 @@ export default function AdminPage(){
    try{
      const next=await readAdmin();
      if(request===generation.current)apply(next);
-   }catch{if(request===generation.current)setOffline(true)}
+   }catch(error){
+     if(request!==generation.current)return;
+     setOffline(true);
+     if(addressDenied(error))setBlocked(true);
+   }
    finally{reading.current=false}
  },[apply]);
  useEffect(()=>{
+   if(blocked)return;
    void refresh();
    const t=window.setInterval(refresh,2500);
    document.addEventListener("visibilitychange",refresh);
    window.addEventListener("online",refresh);
    return ()=>{clearInterval(t);window.removeEventListener("online",refresh);document.removeEventListener("visibilitychange",refresh)}
- },[refresh]);
+ },[refresh,blocked]);
  const control=data?.control,me=data?.me;
  const ends=control?.event.ends??0;
  useEffect(()=>{
-   if(!ends)return;
+   if(blocked||!ends)return;
    const clock=()=>stamp.current.server+Math.max(0,performance.now()-stamp.current.local);
    const update=()=>setNow(clock());
    const interval=window.setInterval(update,200);
    const boundary=window.setTimeout(()=>{update();void refresh()},Math.max(60,ends-clock()+30));
    return ()=>{clearInterval(interval);clearTimeout(boundary)}
- },[ends,refresh]);
+ },[ends,refresh,blocked]);
  useEffect(()=>{
    if(!notice)return;
    const t=window.setTimeout(()=>notify(null),notice.error?9000:3400);
@@ -292,15 +422,26 @@ export default function AdminPage(){
  },[notice]);
  const run:Run=async(body,message)=>{
    if(busy.current||!control||offline||state.current!==data)return false;
+   const initiator=document.activeElement;
    busy.current=true;generation.current++;setSaving(true);notify(null);
    try{
     const next=await sendAdmin({...body,version:control.version});
-    apply(next);notify({text:message});return true;
+    apply(next);
+    if(next.control&&(document.activeElement===initiator||document.activeElement===document.body)){
+      focusNext.current=body.action==="override"?"edit-battle-"+body.match:
+        body.action==="grant"?"admin-lookup":body.action==="revoke"?"admin-roster":
+        body.action==="defaults"?"round-defaults":body.action==="restart"?"restart-timer":
+        body.action==="resetVotes"?"reset-votes":body.action==="adjust"?"adjust-timer":"current-period";
+    }
+    notify({text:message});return true;
    }catch(error){
     // Always re-read before accepting another action. A network timeout
     // can happen after the database has already applied the operation.
     const text=error instanceof Error&&error.name==="Error"?error.message:"Couldn’t confirm that change. Check the latest status.";
-    try{apply(await readAdmin())}catch{setOffline(true)}
+    try{apply(await readAdmin())}catch(failure){
+     setOffline(true);
+     if(addressDenied(failure))setBlocked(true);
+    }
     notify({text,error:true});
     return false;
    }finally{busy.current=false;setSaving(false)}
@@ -311,6 +452,7 @@ export default function AdminPage(){
  const props=control?{control,disabled,run}:null;
  const event=control?.event;
  const next=event?.next??0;
+ if(blocked)return <AddressNotice retry={()=>void refresh()}/>;
  return <div className="mc">
    <header className="top"><div className="wrap nav">
      <div className="identity"><div className="logo"><img alt="" src={asset("/yrg.png")}/></div><span className="divider"/><h1>YRG <em>Marathon</em></h1></div>
@@ -322,7 +464,7 @@ export default function AdminPage(){
     </div>}
     {offline&&<div role="alert" className="mc-offline">Connection lost. Controls are locked until you reconnect.
      <button type="button" onClick={()=>void refresh()}>Retry</button></div>}
-    {data&&(!canRun||!props||!event||!me)?<section className="mc-gate">
+    {data&&(!canRun||!props||!event||!me)?<section className="mc-gate" id="access-gate" tabIndex={-1} aria-label="Tournament access" role="status">
        {!me?<><h2>Sign in with Twitch</h2><p>Check your account ID and tournament access.</p>
         {data.configured?<a className="mc-twitch" href="/api/auth/twitch?return=admin">Continue with Twitch</a>:
          <p>Twitch sign-in is unavailable.</p>}</>:
@@ -339,8 +481,8 @@ export default function AdminPage(){
       <ActivePanel {...props} now={now} key={[event.last,event.match,event.ends,event.next,planned(props.control.plan,next)].join("-")}/>
       {event.status!=="finished"&&<DefaultPanel {...props} key={props.control.plan.defaults.join("-")}/>}
      </div>
-     {role==="owner"&&<div id="admin-access"><AccessPanel {...props} owner={me} refresh={refresh}/></div>}
-     <section className="mc-panel mc-history" id="battle-times">
+     {role==="owner"&&<div id="admin-access" tabIndex={-1}><AccessPanel {...props} owner={me} refresh={refresh}/></div>}
+     <section className="mc-panel mc-history" id="battle-times" tabIndex={-1}>
        <h2>Battle timers</h2>
        {event.last<15&&<p>Set the time for any upcoming battle. Each one starts by hand.</p>}
        <ol>{event.battles.map(b=><BattleLine {...props} battle={b}

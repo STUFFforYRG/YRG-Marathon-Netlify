@@ -2,13 +2,20 @@ import type {Database,Input} from "../db/libsql.mjs";
 import {sessionSnapshot,fromSite,configFor,SQL_TIME} from "./auth";
 import {snapshot} from "./scheduled-server";
 import {controlState,getRole,isManual,ownerId,validId,type Session,type Settings} from "./manual-control";
-import type {AdminState,Person,Command} from "./manual-types";
+import type {AdminState,Person,Command,Window} from "./manual-types";
 
 const respond=(body:unknown,status=200)=>Response.json(body,{status,headers:{"Cache-Control":"private, no-store"}});
 const deny=(error:string,status=400)=>respond({error},status);
 const stale=()=>deny("Controls changed or the timer expired. Refresh before trying again.",409);
 const invalid=()=>deny("Check the action, battle and duration.");
 const duration=(n:unknown):n is number=>typeof n==="number"&&Number.isSafeInteger(n)&&n>=1&&n<=86400;
+// Imported windows didn't record a separate duration. Use only their valid
+// stored span, rounded up to whole seconds, never today's plan or default.
+function restartLength(w?:Window){
+ if(!w||!Number.isSafeInteger(w.start)||!Number.isSafeInteger(w.end))return;
+ const seconds=w.restartSeconds===undefined?Math.ceil((w.end-w.start)/1000):w.restartSeconds;
+ if(duration(seconds))return seconds;
+}
 const battle=(n:number)=>Number.isInteger(n)&&n>=1&&n<=15;
 const fields=(v:object,names:string[])=>Object.keys(v).every(k=>k==="action"||k==="version"||names.includes(k));
 const directorySQL=`SELECT p.id,p.name,p.avatar FROM twitch_profiles p JOIN yrg_manual m ON m.singleton=1
@@ -42,7 +49,8 @@ async function read(req:Request,db:Database,env:Settings,s:Session,lookup:string
  const latest=await sessionSnapshot(req,db,env,"manual");
  if(latest.account?.id!==me.id||getRole(latest,env)!==role)return deny("Sign in or check your access.",403);
  if(latest.control?.version!==version)return stale();
- state.control={version,event:event as NonNullable<AdminState["control"]>["event"],plan:timers.plan,...extra};
+ state.control={version,event:event as NonNullable<AdminState["control"]>["event"],plan:timers.plan,
+  restartSeconds:event.status==="running"?restartLength(timers.windows.at(-1)):undefined,...extra};
  return respond(state);
 }
 
@@ -105,20 +113,32 @@ async function write(req:Request,db:Database,env:Settings,s:Session){
    condition=` AND ${SQL_TIME}>=?`;guards.push(current?.end??0);
    if(cmd.match===1)condition+=" AND (SELECT count(*) FROM yrg26_games)>=16";
    if(cmd.match===0)condition+=" AND (SELECT count(*) FROM yrg26_games)<16";
-   expression=`json_set(?, '$.windows[#]',json_object('match',?,'start',${SQL_TIME},'end',${SQL_TIME}+?))`;
-   args.push(cmd.match,cmd.seconds*1000);
+   expression=`json_set(?, '$.windows[#]',json_object('match',?,'start',${SQL_TIME},'end',${SQL_TIME}+?,'restartSeconds',?))`;
+   args.push(cmd.match,cmd.seconds*1000,cmd.seconds);
    operation+=" "+cmd.match;
    break;
   }
+  case "restart":
+  case "resetVotes":
   case "close":
   case "adjust":{
-   if(!fields(cmd,cmd.action==="close"?["match"]:["match","seconds"])||
+   if(!fields(cmd,cmd.action==="resetVotes"?["match","confirm"]:cmd.action==="adjust"?["match","seconds"]:["match"])||
+      !(cmd.match===0||battle(cmd.match))||
+      (cmd.action==="resetVotes"&&cmd.confirm!==(cmd.match===0?"RESET OPEN":"RESET BATTLE "+cmd.match))||
       (cmd.action==="adjust"&&!duration(cmd.seconds)))return invalid();
    if(!phase.active||!current||cmd.match!==current.match)return stale();
    condition=` AND ${SQL_TIME}>=? AND ${SQL_TIME}<?`;
    guards.push(current.start,current.end);
-   expression=`json_set(?, '$.windows[#-1].end',${SQL_TIME}+?)`;
-   args.push(cmd.action==="close"?0:cmd.seconds*1000);
+   if(cmd.action==="resetVotes"){
+    current.resetVersion=version+1;
+   }else{
+    const original=restartLength(current);
+    if(cmd.action==="restart"&&!original)return deny("No valid restart duration. Set the time left instead.",409);
+    if(cmd.action!=="close")current.restartSeconds=original??null;
+    expression=`json_set(?, '$.windows[#-1].end',${SQL_TIME}+?)`;
+    const seconds=cmd.action==="close"?0:cmd.action==="adjust"?cmd.seconds:original!;
+    args.push(seconds*1000);
+   }
    operation+=" "+cmd.match;
    break;
   }
@@ -135,7 +155,14 @@ async function write(req:Request,db:Database,env:Settings,s:Session){
   AND EXISTS(SELECT 1 FROM auth_sessions WHERE digest=? AND client=? AND user_id=? AND expires>${SQL_TIME})
   ${condition}`).bind(JSON.stringify(timers),...args,JSON.stringify(admins),actor,operation,version,
    actor,owner,...(ownerOnly?[]:[actor]),s.digest,s.client,actor,...guards);
- const [result]=await db.batch([update]);
+ const writes=[update];
+ if(cmd.action==="resetVotes"){
+  // Same BEGIN IMMEDIATE batch. changes() refers to the immediately
+  // preceding guarded UPDATE, excluding its audit trigger. A duplicate
+  // with a stale version must never clear votes cast after the first reset.
+  writes.push(db.prepare("DELETE FROM yrg26_votes WHERE battle=? AND changes()=1").bind(cmd.match));
+ }
+ const [result]=await db.batch(writes);
  if(result.meta.changes!==1)return stale();
  const fresh=await sessionSnapshot(req,db,env,"manual");
  return read(req,db,env,fresh,null);

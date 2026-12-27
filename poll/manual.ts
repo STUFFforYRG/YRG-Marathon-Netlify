@@ -30,7 +30,7 @@ export function manualPhase(now:number,windows:Window[],legacyFinished=false){
  const finished=legacyFinished||last===15&&!active;
  const match=active?last:finished?16:-1;
  return {last,active,finished,match,ends:active?current!.end:0,
-  ballot:active?[last,current!.start,windows.length].join("."):""};
+  ballot:active?[last,current!.start,windows.length,current!.resetVersion].filter(v=>v!==undefined).join("."):""};
 }
 
 export function manualEvent(now:number,windows:Window[],standings:Standing[],tallies:Tallies,legacyFinished=false):ManualEvent{
