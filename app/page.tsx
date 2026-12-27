@@ -7,6 +7,8 @@ import { type Choice, type Standing, clean, compact, keyOf, library, match, sour
 import {syncCatalog,retrySync,type SyncInfo} from "../poll/sync";
 import {emptyBoard as initialBoard} from "../poll/catalog";
 import { asset, lookup, ballot, logout, type Viewer, type PollState } from "../poll/client";
+import {Bracket} from "./Bracket";
+import {AddressNotice,addressDenied,sampleTime} from "./SessionStatus";
 import {EventHeading,EventSchedule} from "./Tournament";
 import type {EventState} from "../poll/tournament";
 const fmt=new Intl.NumberFormat("en-US");
@@ -38,7 +40,13 @@ function GameCard({game,rank,vote,busy,locked,signedIn,seed}:{game:Standing;rank
  const top=!!seed||rank<=3;
  const action=game.mine?"Voted. Undo vote for ": "Vote for ";
  const hint=locked?"Undo your current vote first.":!signedIn?"Sign in with Twitch to vote.":game.mine?"Undo vote":"Vote";
- return <li className={["entry",seed?"contender":top?"leader":"runner",game.mine?"voted":""].join(" ")} data-game={game.key} data-rank={rank} aria-label={(seed?"Seed "+seed:"Rank "+rank)+" · "+game.name} value={rank}>
+ return <li className={["entry",seed?"contender":top?"leader":"runner",game.mine?"voted":""].join(" ")} data-game={game.key} data-rank={rank} aria-label={(seed?"Seed "+seed:"Rank "+rank)+" · "+game.name} value={rank}
+   onClick={seed ? e=>{
+    // The labeled Vote button is also the keyboard control for the whole card.
+    if(busy||(e.target as Element).closest("button"))return;
+    const button=e.currentTarget.querySelector<HTMLButtonElement>(".vote");
+    if(button)vote(button);
+   }:undefined}>
   <div className="position"><span>{seed?"Seed #"+seed:rank}</span></div>
   <div className="cover"><Picture key={game.art+top} item={game} small={!top}/></div>
   <div className="game-title"><h3 title={game.name}>{game.name}</h3><VoterStrip avatars={game.avatars}/></div>
@@ -137,6 +145,7 @@ export default function Marathon(){
  const [modal,setModal]=useState<Panel>(null),[filter,setFilter]=useState("");
  const [toast,setToast]=useState<{message:string;item?:Choice}|null>(null);
  const [error,setError]=useState(""),[busy,setBusy]=useState(false);
+ const [blocked,setBlocked]=useState(false);
  const epoch=useRef(0),locking=useRef(false),reading=useRef(false);
  const panel=useRef<HTMLDialogElement>(null),container=useRef<HTMLOListElement>(null);
  const previous=useRef(new Map<string,DOMRect>()),lastFilter=useRef("");
@@ -144,17 +153,22 @@ export default function Marathon(){
  const [user,setUser]=useState<Viewer|null>(null),[configured,setConfigured]=useState(false);
  const [manage,setManage]=useState(false),[readOnly,setReadOnly]=useState(false);
  const signOutFocus=useRef(false);
+ const summaryUndoFocus=useRef("");
  const [event,setEvent]=useState<EventState|undefined>(undefined);
  const [now,setNow]=useState(0);
  const clock=useRef({time:0,at:0});
  const eventRef=useRef<EventState|undefined>(undefined);
  const syncedNow=useCallback(()=>clock.current.time+Math.max(0,performance.now()-clock.current.at),[]);
  const apply=useCallback((data:PollState)=>{
+  setBlocked(false);
   setManage(!!data.manage);setReadOnly(!!data.readOnly);
   setUser(current=>current?.avatar===data.user?.avatar&&current?.name===data.user?.name?current:data.user);
   if(data.event&&data.serverNow){
-   clock.current={time:data.serverNow,at:performance.now()};
-   setNow(data.serverNow);
+   const at=performance.now();
+   const estimate=clock.current.time+Math.max(0,at-clock.current.at);
+   const time=sampleTime(eventRef.current,data.event,estimate,data.serverNow);
+   clock.current={time,at};
+   setNow(time);
   }
   if(eventRef.current?.match!==data.event?.match||eventRef.current?.ballot!==data.event?.ballot){
    setFilter("");setToast(null);setError("");
@@ -177,10 +191,15 @@ export default function Marathon(){
    const data=await ballot();
    if(epoch.current!==token)return;
    apply(data)
-  }catch{if(epoch.current===token)setState("down")}
+  }catch(error){
+   if(epoch.current!==token)return;
+   setState("down");
+   if(addressDenied(error)){setBlocked(true);setModal(null);setToast(null)}
+  }
   finally{reading.current=false}
  },[apply]);
  useEffect(()=>{
+  if(blocked)return;
   {
    const auth=new URL(window.location.href).searchParams.get("auth");
    if(auth==="failed"||auth==="cancelled"){
@@ -192,9 +211,9 @@ export default function Marathon(){
   const timer=window.setInterval(refresh,2000);
   window.addEventListener("online",refresh);document.addEventListener("visibilitychange",refresh);
   return ()=>{clearInterval(timer);window.removeEventListener("online",refresh);document.removeEventListener("visibilitychange",refresh)}
- },[refresh]);
+ },[refresh,blocked]);
  useEffect(()=>{
-  if(!event||event.phase==="finished"||event.phase==="waiting")return;
+  if(blocked||!event||event.phase==="finished"||event.phase==="waiting")return;
   // The server determines the window. This clock only paints the countdown.
   const tick=()=>setNow(prior=>{
    const actual=syncedNow();
@@ -203,7 +222,7 @@ export default function Marathon(){
   const interval=window.setInterval(tick,250);
   const boundary=window.setTimeout(()=>{tick();void refresh()},Math.max(100,event.ends-syncedNow()+20));
   return ()=>{clearInterval(interval);clearTimeout(boundary)}
- },[event?.ends,event?.phase,refresh,syncedNow]);
+ },[event?.ends,event?.phase,refresh,syncedNow,blocked]);
  useEffect(()=>{if(toast){const t=window.setTimeout(()=>setToast(null),3700);return()=>clearTimeout(t)}},[toast]);
  const opener=useRef<HTMLElement|null>(null),search=useRef<HTMLInputElement>(null);
  const generation=useRef(0);
@@ -285,6 +304,16 @@ export default function Marathon(){
    document.querySelector<HTMLElement>(".signin")?.focus({preventScroll:true})
   }
  },[user]);
+ // The summary button vanishes after Undo. Return to that game's Vote
+ // control, or the filter if it hid that game. Don't steal focus on refresh.
+ useLayoutEffect(()=>{
+   const key=summaryUndoFocus.current;
+   if(!key)return;
+   summaryUndoFocus.current="";
+   const card=Array.from(container.current?.querySelectorAll<HTMLElement>("[data-game]")??[])
+    .find(el=>el.dataset.game===key);
+   (card?.querySelector<HTMLButtonElement>(".vote")??search.current)?.focus();
+ },[games,busy]);
  async function signOut(){
   if(locking.current)return;
   locking.current=true;epoch.current++;setBusy(true);setError("");
@@ -320,16 +349,27 @@ export default function Marathon(){
     else setToast({message:result.error});
     return
    }
+   // Another session may have voted between the write and its response.
+   // Keep the summary focused while it still represents a current pick.
+   const currentPick=result.games.find(g=>g.mine);
+   if(remove&&!currentPick&&from?.className==="undo-vote"&&document.activeElement===from)
+     summaryUndoFocus.current=choice.key;
    const item=result.games.find(g=>g.key===result.key);
    if(suggest&&started===generation.current){
     closePanel();setFilter("");
     if(!modal)search.current?.focus({preventScroll:true})
    }
-   if(item){
-    if(suggest||remove)setToast({message:remove?"Vote removed":!result.changed?"Already voted":existing?"Vote counted":"Added with your vote",item});
-    else setToast(null)
-   }
+   if(currentPick&&(remove||!item?.mine)){
+    setToast({message:"Your current vote",item:currentPick});
+   }else if(remove){
+    setToast({message:result.changed?"Vote removed":"Vote already removed",item});
+   }else if(!currentPick){
+    setToast({message:"You have no active vote."});
+   }else if(suggest){
+    setToast({message:!result.changed?"Already voted":existing?"Vote counted":"Added with your vote",item:currentPick});
+   }else setToast(null)
   }catch(e){
+   if(addressDenied(e)){setBlocked(true);setModal(null);setToast(null);return}
    const message=e instanceof Error&&/Too many|Enter a game|Refresh this/.test(e.message)?e.message:"Could not save your vote. Please try again.";
    if(suggest&&started===generation.current&&panel.current?.open)setError(message);else setToast({message});
    if(message.startsWith("Could not"))setState("down")
@@ -342,11 +382,17 @@ export default function Marathon(){
  const canBrowse=!event||event.phase==="open";
  const lockedWindow=readOnly||!!event&&(expired||state!=="on");
  const showBoard=canBrowse||inBattle;
+ function pick(game:Standing,button:HTMLButtonElement){
+  if(busy||lockedWindow)return;
+  if(mine&&!game.mine){setToast({message:"Undo your current vote first.",item:mine});return}
+  void cast(game,game.mine,false,button);
+ }
  const heading=modal==="suggest"?"Suggest a game":modal==="login"?"Sign in to vote":"Share poll";
  const total=games.reduce((sum,game)=>sum+game.score,0);
  const showJump=!filter.trim()&&games.length>20;
  // Rank the full response before filtering. Suggestion limits never apply to the board.
  const visible=games.map((game,i)=>({game,rank:i+1})).filter(({game})=>inBattle||!filter.trim()||match(game,filter));
+ if(blocked)return <AddressNotice retry={()=>void refresh()}/>;
  return <>
   <header className="top"><div className="wrap nav">
    <div className="identity"><div className="logo"><img src={asset("/yrg.png")} alt=""/></div><span className="divider"/><h1>YRG <em>Marathon</em></h1></div>
@@ -361,7 +407,7 @@ export default function Marathon(){
    </div>
   </div></header>
   <main className="wrap">
-   {manage&&user&&<div className="yrg-manage"><a href="/admin">Manage tournament</a></div>}
+   {manage&&user&&<div className="yrg-manage"><a href="/admin">{event?.manual&&event.next===0?"Set voting timer":"Manage tournament"}</a></div>}
    {readOnly&&<p className="yrg-outage" role="status">Voting is temporarily disabled.</p>}
    {event&&<EventHeading event={event} now={now} offline={state==="down"}/>}
    {canBrowse&&<div className="actions">
@@ -384,7 +430,7 @@ export default function Marathon(){
    </div>}
    {showBoard&&<>
    {mine&&<div className="my-choice"><span>Your vote</span><strong>{mine.name}</strong>
-    <button className="undo-vote" type="button" aria-disabled={busy||lockedWindow} onClick={()=>cast(mine,true)}>Undo</button>
+    <button className="undo-vote" type="button" aria-disabled={busy||lockedWindow} aria-label={"Undo vote for "+mine.name} onClick={e=>cast(mine,true,false,e.currentTarget)}>Undo</button>
     <span id="vote-limit">Undo to pick another game.</span></div>}
    {!games.length&&!filter.trim()&&<section className="empty-board" aria-live="polite">
     {state==="on"?<>
@@ -396,16 +442,15 @@ export default function Marathon(){
     {visible.map(({game,rank})=><GameCard key={game.key} rank={rank} game={game} busy={busy||lockedWindow}
       seed={inBattle?event?.seeds.find(item=>item.key===game.key)?.seed:undefined}
       signedIn={!!user} locked={!!mine&&!game.mine}
-      vote={button=>mine&&!game.mine
-       ?setToast({message:"Undo your current vote first.",item:mine})
-       :cast(game,game.mine,false,button)}/>)}
+      vote={button=>pick(game,button)}/>)}
    </ol>
    {canBrowse&&!!filter.trim()&&(!visible.length||suggestions.length>0)&&<section className="also"><div className="also-header"><h3>{visible.length?"More games":"Suggest a game"}</h3><button type="button" onClick={e=>openPanel("suggest",e.currentTarget)}>Search full catalog</button></div>
    {suggestions.map(g=><button className="match" key={g.key} disabled={busy} onClick={e=>cast(g,false,true,e.currentTarget)}><div className="mini"><Picture item={g} small/></div><div><strong>{g.name}</strong><span>{g.steamId?"Steam · "+g.steamId:"New suggestion"}</span></div><b><Plus size={17}/>Add</b></button>)}
    {!suggestions.length&&<p>No game on the board matches that search.</p>}</section>}
    <footer><span>{fmt.format(games.length)} {games.length===1?"game":"games"}</span><i/> <span>{count(total)}</span>{showJump&&<button type="button" className="jump" onClick={backToTop}>Back to top<ChevronUp size={15}/></button>}{filter&&<button type="button" onClick={clearSearch}>Clear search</button>}</footer>
    </>}
-   {event&&<EventSchedule event={event} now={now}/>}
+   {event?.manual?<Bracket event={event} now={now} games={games} signedIn={!!user} busy={busy||lockedWindow} expired={expired} onPick={pick}/>:
+    event&&<EventSchedule event={event} now={now}/>}
   </main>
   {!!toast&&<div role="status" className="toast">{toast.item&&<div className="mini"><Picture key={toast.item.key} item={toast.item} small/></div>}<div>{toast.message}{toast.item&&<strong>{toast.item.name}</strong>}</div><button type="button" aria-label="Dismiss" onClick={()=>setToast(null)}><X size={17}/></button></div>}
   <dialog ref={panel} aria-labelledby="dialog-title" onKeyDown={handleDialogKey}

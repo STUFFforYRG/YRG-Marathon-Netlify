@@ -45,7 +45,7 @@ async function run(count){
   app.backend.fixture.db.prepare("INSERT INTO yrg26_schedule(singleton,opens_ms) VALUES(1,?)").run(opens);
   await app.refresh();
   assert.match(get(".yrg-remaining").textContent,/9:09 PM ET/);
-  assert.equal(timer(),"02:00");
+  assert(!find(".yrg-time, [role=timer]"));
   assert.equal(all(".yrg-match").length,15);
   assert.match(get(".yrg-schedule-title p").textContent,/9:09 PM to 10:09 PM/);
   assert.match(all(".yrg-slot").at(-1).textContent,/Midnight/);

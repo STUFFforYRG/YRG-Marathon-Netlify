@@ -1,6 +1,6 @@
 import {scheduledPoll} from "./scheduled-server";
 import type {Database} from "../db/libsql.mjs";
-import {configFor,fromSite,sessionSnapshot,type TwitchEnv} from "./auth";
+import {configFor,fromSite,sessionSnapshot,SQL_TIME,type TwitchEnv} from "./auth";
 import { type Choice, type Standing, compact, clean, header, known, order, catalogSearch, mergeResults, steamNumber, enrich } from "./catalog";
 
 type StoreRecord={id:number;name:string;type:string;tiny_image?:string};
@@ -116,7 +116,7 @@ function nomination(title:string,id:number|null,art?:string){
 export async function poll(request:Request,db:Database,env:TwitchEnv & {YRG_TOURNAMENT?:string}) {
  if(env.YRG_TOURNAMENT)return scheduledPoll(request,db,env,nomination);
  const configured=!!configFor(request,env);
- const {account,revision}=await sessionSnapshot(request,db,env);
+ const {account,revision,digest,client}=await sessionSnapshot(request,db,env);
  const user=account?{name:account.name,avatar:account.avatar}:null;
  const voter=account?.id||"";
  const read=db.prepare(readSql).bind(voter);
@@ -142,20 +142,27 @@ export async function poll(request:Request,db:Database,env:TwitchEnv & {YRG_TOUR
  const params=app?[app,game]:[game];
  // One conditional SQL batch holds the write lock through the final read. Guard the nomination
  // itself as well as the vote, so a blocked second choice cannot leave an empty row.
+ // Recheck this exact session after BEGIN IMMEDIATE. Expire it once at
+ // admission so every statement uses the same decision even at a cutoff.
+ const expire=db.prepare(`DELETE FROM auth_sessions WHERE digest=? AND expires<=${SQL_TIME}`).bind(digest);
+ const allowed="EXISTS (SELECT 1 FROM auth_sessions WHERE digest=? AND client=? AND user_id=?)";
+ const identity=[digest,client,voter];
+ const verify=db.prepare("SELECT "+allowed+" AS allowed").bind(...identity);
  const statements=input.action==="add"?[
    db.prepare(`INSERT INTO games (key,name,art,steam_id,added,author)
     SELECT ${target},?,?,?,?,?
-    WHERE NOT EXISTS (SELECT 1 FROM twitch_votes WHERE voter=?)
+    WHERE ${allowed} AND NOT EXISTS (SELECT 1 FROM twitch_votes WHERE voter=?)
       AND (SELECT count(*) FROM games WHERE author=? AND added>?) < 20
     ON CONFLICT(key) DO UPDATE SET art=excluded.art,steam_id=excluded.steam_id
     WHERE (games.art='' OR games.steam_id IS NULL) AND excluded.art!=''`)
-     .bind(...params,name,artwork,app,now,voter,voter,voter,now-300000),
-   db.prepare("INSERT INTO twitch_votes (voter,game,at) SELECT ?,key,? FROM games WHERE key="+target+" ON CONFLICT(voter) DO NOTHING")
-    .bind(voter,now,...params)
+     .bind(...params,name,artwork,app,now,voter,...identity,voter,voter,now-300000),
+   db.prepare("INSERT INTO twitch_votes (voter,game,at) SELECT ?,key,? FROM games WHERE key="+target+" AND "+allowed+" ON CONFLICT(voter) DO NOTHING")
+    .bind(voter,now,...params,...identity)
  ]:[
-   db.prepare("DELETE FROM twitch_votes WHERE voter=? AND game="+target).bind(voter,...params)
+   db.prepare("DELETE FROM twitch_votes WHERE voter=? AND game="+target+" AND "+allowed).bind(voter,...params,...identity)
  ];
- const batch=await db.batch<Entry>([...statements,read]);
+ const batch=await db.batch<Entry & {allowed?:number}>([expire,verify,...statements,read]);
+ if(!batch[1].results[0]?.allowed)return reply({error:"Sign in with Twitch to vote.",user:null,configured},401);
  const games=board(batch[batch.length-1].results);
  const result=(app&&games.find(g=>g.steamId===app))||games.find(g=>g.key===game);
  const active=games.find(g=>g.mine);

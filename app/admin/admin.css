@@ -1,7 +1,7 @@
 /* Scoped to /admin. The header shares the public poll’s logo and type. */
 .mc{--ac-fill:#161619;--ac-border:#34343b;--ac-green:#62e99a;--ac-red:#ff5a62}
 .mc main{padding-bottom:6rem}
-.mc a{color:inherit;text-decoration:none;display:inline-flex;align-items:center;gap:7px;min-height:42px;font-weight:600;font-size:.91rem}
+.mc a{color:inherit;text-decoration:none;display:inline-flex;align-items:center;gap:7px;min-height:44px;font-weight:600;font-size:.91rem}
 .mc a:hover{color:#ff777c}
 .mc a:focus-visible{outline:2px solid white;outline-offset:3px}
 .mc .mc-back{color:#dadbe1}
@@ -39,7 +39,14 @@
 .mc-main{display:flex;flex-direction:column;align-items:stretch}
 .mc-main>.mc-row{gap:8px}
 .mc-main .mc-editor,.mc-main>.mc-tools{margin-top:auto;padding-top:24px}
-.mc-tools{align-items:flex-start}
+.mc-tools{align-items:flex-start;gap:16px}
+.mc-reset-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;border-top:1px solid var(--ac-border);padding-top:14px;width:100%}
+.mc-reset-row p{flex:1 1 215px}
+.mc-period-confirm{width:100%}
+.mc-phrase{display:block;margin-bottom:14px;font-size:.92rem;color:#d8d8de}
+.mc-phrase strong{font-weight:750;color:white}
+.mc-phrase input{display:block;border:1px solid #555561;border-radius:5px;width:min(100%,26ch);font-size:1rem;background:#0d0d10;padding:9px 12px;min-height:44px;margin-top:7px}
+.mc-phrase input:focus{outline:2px solid white;outline-offset:2px}
 .mc-muted,.mc-slot small,.mc-locked,.mc-team small{color:#b9b9c3;font-size:.84rem;line-height:1.35}
 .mc-state{display:flex;align-items:center;gap:8px;color:#ffd088}
 .mc-state.running,.mc-slot .mc-locked.live,.mc-history .is-active .mc-locked{color:var(--ac-red)}
@@ -67,7 +74,7 @@
 .mc-time label{display:flex;align-items:center;padding-right:9px;gap:4px}
 .mc-time label:focus-within{outline:2px solid white;outline-offset:2px}
 .mc-time input{width:55px;font-size:1rem;font-weight:600;min-height:42px;padding-inline:4px;text-align:right;outline:none;font-variant-numeric:tabular-nums}
-.mc-time label+label input{width:35px}
+.mc-time label+label input{width:45px}
 .mc .mc-time input:focus{outline:none}
 .mc-time label:has(input[aria-invalid=true]){border-color:#ef5a68}
 .mc-time label:has(input:disabled){opacity:.56}
@@ -139,12 +146,12 @@
  .mc-round strong{font-size:.85rem}
  .mc-round{gap:6px}
  .mc-time label{padding-right:7px;gap:2px}
- .mc-time input{width:51px}
- .mc-time label+label input{width:31px}
+ .mc-time input{width:55px}
+ .mc-time label+label input{width:43px}
  .mc-time span{font-size:.72rem}
  .mc-time{gap:4px}
  .mc .mc-editor .mc-row>.mc-primary{flex-basis:100%}
- .mc-slot{grid-template-columns:22px minmax(0,1fr) 65px;gap:8px}
+ .mc-slot{grid-template-columns:22px minmax(0,1fr) 80px;gap:8px}
  .mc-slot-time{grid-row:2;grid-column:2;display:flex;align-items:center;gap:8px;text-align:left;font-size:.89rem}
  .mc-slot-time small{margin-top:0}
  .mc-slot button,.mc-slot .mc-locked{grid-column:3;grid-row:1/3}
@@ -156,7 +163,29 @@
 @media(max-width:370px){
  .mc .mc-back svg{display:none}
  .mc .nav h1{font-size:.94rem}
- .mc-search{flex-wrap:wrap}
+}
+
+/* Keep short durations compact. Longer errors wrap next to their fields. */
+.mc-fields{min-width:0;max-width:100%;flex:0 1 auto}
+.mc .mc-fields:has(input[aria-invalid=true]){flex-basis:100%}
+.mc-validation{max-width:26ch;overflow-wrap:anywhere}
+.mc .mc-validation:empty{margin:0}
+.mc .mc-validation:not(:empty){margin-top:7px;line-height:1.4}
+.mc-round{flex-wrap:wrap}
+.mc-time{flex-wrap:wrap}
+.mc-time label{max-width:100%}
+.mc-topline nav,.mc-search{flex-wrap:wrap}
+.mc-search input{flex:1 1 10rem;min-width:0;max-width:100%}
+.mc .mc-panel button{max-width:100%;overflow-wrap:anywhere}
+.mc .mc-slot button{padding-inline:6px}
+.mc [tabindex="-1"]:focus-visible{outline:2px solid #fff;outline-offset:4px}
+.mc :is(input,button,[tabindex="-1"]){scroll-margin-block:16px 78px}
+.mc .mc-roster,.mc .mc-access,.mc .mc-slot-time,.mc .mc-locked{overflow-wrap:anywhere}
+@media(max-width:440px){
+ .mc-round{display:grid;grid-template-columns:minmax(0,1fr)}
  .mc-search input{flex-basis:100%}
- .mc-round{display:grid}
+ .mc-search button{flex:1}
+ .mc-time{gap:8px}
+ .mc-slot-time{flex-wrap:wrap;gap:2px 8px}
+ .mc .mc-count{font-size:clamp(2rem,10.8vw,2.7rem)}
 }
