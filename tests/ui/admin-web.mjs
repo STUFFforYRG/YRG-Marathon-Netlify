@@ -72,6 +72,8 @@ try{
  await activate(get(".mc-slot button"));
  await activate(button("Use default · 02:00"),"Enter");
  assert.equal((await state()).control.plan.overrides[1],undefined);
+ assert.equal(get(".mc-editor input").value,"");assert(button("Start open voting").disabled);
+ assert(!find("[role=timer]"));
  await typeValue(get(".mc-editor input"),"0");assert(button("Start open voting").disabled);
  await typeValue(get(".mc-editor input"),"1");await activate(button("Start open voting"),"Enter");
  assert.equal(get(".mc-count").textContent,"01:00");
@@ -83,6 +85,8 @@ try{
  assert(!find(".mc-main .mc-confirm p"));assert.equal((await state()).control.event.match,0);
  assert(app.d.activeElement===button("End voting early"),"Escape returns focus to the close action");
  await activate(button("End voting early"));await activate(button("End now"));
+ assert(button("Reopen voting").disabled);assert(!find("[role=timer]"));
+ await typeValue(get(".mc-editor input"),"60");
  await activate(button("Reopen voting"));
  const games=JSON.parse(readFileSync(new URL("../../poll/steam.json",import.meta.url),"utf8")).slice(0,16);
  const ticket=(await state()).control.event.ballot;
