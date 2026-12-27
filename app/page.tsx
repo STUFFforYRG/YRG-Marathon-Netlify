@@ -142,6 +142,7 @@ export default function Marathon(){
  const previous=useRef(new Map<string,DOMRect>()),lastFilter=useRef("");
  const latest=useRef(games);
  const [user,setUser]=useState<Viewer|null>(null),[configured,setConfigured]=useState(false);
+ const [manage,setManage]=useState(false),[readOnly,setReadOnly]=useState(false);
  const signOutFocus=useRef(false);
  const [event,setEvent]=useState<EventState|undefined>(undefined);
  const [now,setNow]=useState(0);
@@ -149,12 +150,13 @@ export default function Marathon(){
  const eventRef=useRef<EventState|undefined>(undefined);
  const syncedNow=useCallback(()=>clock.current.time+Math.max(0,performance.now()-clock.current.at),[]);
  const apply=useCallback((data:PollState)=>{
+  setManage(!!data.manage);setReadOnly(!!data.readOnly);
   setUser(current=>current?.avatar===data.user?.avatar&&current?.name===data.user?.name?current:data.user);
   if(data.event&&data.serverNow){
    clock.current={time:data.serverNow,at:performance.now()};
    setNow(data.serverNow);
   }
-  if(eventRef.current?.match!==data.event?.match){
+  if(eventRef.current?.match!==data.event?.match||eventRef.current?.ballot!==data.event?.ballot){
    setFilter("");setToast(null);setError("");
    if(panel.current?.open)panel.current.close();
    setModal(null);
@@ -192,7 +194,7 @@ export default function Marathon(){
   return ()=>{clearInterval(timer);window.removeEventListener("online",refresh);document.removeEventListener("visibilitychange",refresh)}
  },[refresh]);
  useEffect(()=>{
-  if(!event||event.phase==="finished")return;
+  if(!event||event.phase==="finished"||event.phase==="waiting")return;
   // The server determines the window. This clock only paints the countdown.
   const tick=()=>setNow(prior=>{
    const actual=syncedNow();
@@ -300,7 +302,7 @@ export default function Marathon(){
   openPanel("login",from||search.current!)
  }
  async function cast(choice:Choice,remove=false,suggest=false,from?:HTMLElement){
-  if(event&&(event.phase==="standby"||event.phase==="before"||event.phase==="finished"||event.ends<=syncedNow()||state!=="on")){
+  if(readOnly||event&&(event.phase==="waiting"||event.phase==="standby"||event.phase==="before"||event.phase==="finished"||event.ends<=syncedNow()||state!=="on")){
    void refresh();return
   }
   if(!user){requireLogin(from);return}
@@ -309,9 +311,9 @@ export default function Marathon(){
   const started=generation.current;
   const existing=latest.current.find(g=>g.key===choice.key);
   try{
-   const result=await ballot(choice,remove,event?.match);
+   const result=await ballot(choice,remove,event?.match,event?.ballot);
    apply(result);
-   if(result.event?.match!==event?.match)return;
+   if(result.event?.match!==event?.match||result.event?.ballot!==event?.ballot)return;
    if(result.error){
     if(!result.user&&started===generation.current)requireLogin(from);
     else if(suggest&&started===generation.current&&panel.current?.open)setError(result.error);
@@ -338,7 +340,7 @@ export default function Marathon(){
  const inBattle=event?.phase==="battle";
  const expired=!!event&&now>=event.ends;
  const canBrowse=!event||event.phase==="open";
- const lockedWindow=!!event&&(expired||state!=="on");
+ const lockedWindow=readOnly||!!event&&(expired||state!=="on");
  const showBoard=canBrowse||inBattle;
  const heading=modal==="suggest"?"Suggest a game":modal==="login"?"Sign in to vote":"Share poll";
  const total=games.reduce((sum,game)=>sum+game.score,0);
@@ -359,6 +361,8 @@ export default function Marathon(){
    </div>
   </div></header>
   <main className="wrap">
+   {manage&&user&&<div className="yrg-manage"><a href="/admin">Manage tournament</a></div>}
+   {readOnly&&<p className="yrg-outage" role="status">Voting is temporarily disabled.</p>}
    {event&&<EventHeading event={event} now={now} offline={state==="down"}/>}
    {canBrowse&&<div className="actions">
     <div className="board-label">

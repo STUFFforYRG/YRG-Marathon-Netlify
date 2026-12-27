@@ -1,12 +1,14 @@
 import type {Database} from "../db/libsql.mjs";
-import {configFor,fromSite,sessionSnapshot,SQL_TIME,type TwitchEnv} from "./auth";
+import {configFor,fromSite,sessionSnapshot,SQL_TIME} from "./auth";
 import {clean,compact,enrich,order,type Choice,type Standing} from "./catalog";
+import {manualEvent} from "./manual";
+import {controlState,getRole,isManual,type Settings} from "./manual-control";
 import {EVENT_ID,HOUR,MIDNIGHT,phaseAt,eventAt,type Tallies} from "./tournament";
 
 type Row={key:string;name:string;art:string;steam_id:number|null;added:number;score:number;mine:number;avatars:string;tallies:string};
-type Settings=TwitchEnv&{YRG_TOURNAMENT?:string};
+
 type ResolveGame=(title:string,id:number|null,art?:string)=>Choice;
-type Input={action?:string;match?:number;name?:string;key?:string;steamId?:number;art?:string};
+type Input={ballot?:string;action?:string;match?:number;name?:string;key?:string;steamId?:number;art?:string};
 
 // The qualifier and each completed battle become immutable once their time
 // window closes. Subsequent requests derive the same bracket after cold starts.
@@ -25,16 +27,24 @@ const standingsSQL=`SELECT g.key,g.name,g.art,g.steam_id,g.added,
 function response(body:unknown,status=200){
  return Response.json(body,{status,headers:{"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}})
 }
-async function snapshot(req:Request,db:Database,env:Settings){
- const {account,serverNow,revision:base,opens,ready}=await sessionSnapshot(req,db,env,true);
+export async function snapshot(req:Request,db:Database,env:Settings,ses?:Awaited<ReturnType<typeof sessionSnapshot>>){
+ const session=ses??await sessionSnapshot(req,db,env,isManual(env)?"manual":true);
+ // Staging alone keeps the old ballot live. The one-shot SQL switches every
+ // instance on the next read. Strict manual mode requires a completed handoff.
+ const manual=isManual(env)&&(env.YRG_TOURNAMENT!=="handoff"||session.control!==null);
+ const {account,serverNow,revision:base,opens,ready}=session;
+ const ctl=manual?controlState(session):null;
+ const timers=ctl?.timers;
+ const role=manual?getRole(session,env):"voter";
+ const manage=manual&&(role==="admin"||role==="owner");
  if(!Number.isSafeInteger(serverNow)||serverNow<=0)throw Error("Clock unavailable");
- const {match,extended,closes}=phaseAt(serverNow,opens,ready);
- const revision=[EVENT_ID,opens??"standby",base,match,extended?1:0,closes].join(".");
+ const {match,extended,closes}=ctl?{match:ctl.phase.match,extended:false,closes:ctl.phase.ends}:phaseAt(serverNow,opens,ready);
+ const revision=[env.YRG_TOURNAMENT,ctl?.version,manage?1:0,opens??"standby",base,match,extended?1:0,closes].join(".");
  const user=account?{name:account.name,avatar:account.avatar}:null;
  const voter=account?.id||"";
  async function view(){
   const {results}=await db.prepare(standingsSQL).bind(match,voter,match).all<Row>();
-  if(opens===null&&results.length)throw Error("Unscheduled event contains prior results");
+  if(!manual&&opens===null&&results.length)throw Error("Unscheduled event contains prior results");
   const tallies:Tallies={};
   const rows=results.map(row=>{
    for(const [id,n] of Object.entries(JSON.parse(row.tallies) as Record<string,number>)){
@@ -43,7 +53,7 @@ async function snapshot(req:Request,db:Database,env:Settings){
    return enrich({key:row.key,name:row.name,art:row.art,steamId:row.steam_id,added:row.added,
     mine:!!row.mine,score:row.score,avatars:JSON.parse(row.avatars) as string[]});
   }).sort(order);
-  const event=eventAt(serverNow,opens,ready,rows,tallies);
+  const event=timers?manualEvent(serverNow,timers.windows,rows,tallies,timers.legacyFinished):eventAt(serverNow,opens,ready,rows,tallies);
   let games:Standing[]=[];
   if(event.phase==="open")games=rows;
   if(event.phase==="battle"){
@@ -54,20 +64,21 @@ async function snapshot(req:Request,db:Database,env:Settings){
     return {...entry,score:tallies[match]?.[entry.key]??0};
    });
   }
-  return {games,event,user,configured:!!configFor(req,env),revision,serverNow};
+  return {games,event,user,...(manual?{manage,readOnly:env.YRG_TOURNAMENT==="manual-readonly"}:{}),configured:!!configFor(req,env),revision,serverNow};
  }
- return {match,voter,serverNow,view,revision};
+ return {match,voter,serverNow,view,revision,session,ctl};
 }
 
 export async function scheduledPoll(req:Request,db:Database,env:Settings,resolveGame:ResolveGame){
- if(env.YRG_TOURNAMENT!==EVENT_ID)return response({error:"Unknown event configuration."},503);
+ if(!isManual(env)&&env.YRG_TOURNAMENT!==EVENT_ID)return response({error:"Unknown event configuration."},503);
  const snap=await snapshot(req,db,env);
  if(req.method==="GET"){
   if(req.headers.get("x-yrg-revision")===snap.revision)
    return new Response(null,{status:204,headers:{"X-YRG-Time":String(snap.serverNow),"Cache-Control":"private, no-store"}});
   return response(await snap.view());
  }
- const {voter,match}=snap;
+ if(env.YRG_TOURNAMENT==="manual-readonly")return response({error:"Voting is temporarily disabled."},403);
+ const {voter,match,ctl,session}=snap;
  if(!voter)return response({error:"Sign in with Twitch to vote."},401);
  if(!fromSite(req)||req.method!=="POST")return response({error:"Use the poll on this site."},403);
  if(!req.headers.get("content-type")?.startsWith("application/json"))return response({error:"Invalid request."},400);
@@ -77,6 +88,8 @@ export async function scheduledPoll(req:Request,db:Database,env:Settings,resolve
  const current=await snap.view();
  const reject=(error:string)=>response({...current,changed:false,error},409);
  const {event}=current;
+ if(ctl&&(!ctl.phase.active||typeof input.ballot!=="string"||input.ballot!==ctl.phase.ballot))
+  return reject("That voting period has closed. Refresh for the current ballot.");
  if(match===-2)return reject("Waiting for a start time.");
  if(match===-1)return reject("Open voting hasn't started yet.");
  if(match===16||event.opens===null)return reject("Voting has ended.");
@@ -98,7 +111,13 @@ export async function scheduledPoll(req:Request,db:Database,env:Settings,resolve
  // Admission is decided inside BEGIN IMMEDIATE using database time, never
  // a browser timestamp. The stamp is shared only by statements under this lock.
  const battle=event.battles[match-1];
- const admission=match===0?
+ const clock=ctl?"yrg_manual":"yrg26_clock";
+ const admission=ctl?
+  db.prepare(`UPDATE yrg_manual SET admitted_ms=CASE WHEN version=? AND ${SQL_TIME}>=? AND ${SQL_TIME}<?
+   AND EXISTS(SELECT 1 FROM auth_sessions WHERE digest=? AND client=? AND user_id=? AND expires>${SQL_TIME})
+   THEN ${SQL_TIME} ELSE 0 END WHERE singleton=1`)
+   .bind(ctl.version,ctl.timers.windows.at(-1)!.start,ctl.phase.ends,session.digest,session.client,voter):
+  match===0?
   db.prepare(`UPDATE yrg26_clock SET admitted_ms=CASE WHEN ${SQL_TIME}>=? AND ${SQL_TIME}<?
    AND (${SQL_TIME}<? OR ready_ms IS NULL)
    AND (SELECT opens_ms FROM yrg26_schedule WHERE singleton=1)=? THEN ${SQL_TIME} ELSE 0 END WHERE singleton=1`)
@@ -112,7 +131,7 @@ export async function scheduledPoll(req:Request,db:Database,env:Settings,resolve
  const params=app?[app,game]:[game];
  if(match===0&&adding){
   statements.push(db.prepare(`INSERT INTO yrg26_games (key,name,art,steam_id,added,author)
-    SELECT ${target},?,?,?,admitted_ms,? FROM yrg26_clock
+    SELECT ${target},?,?,?,admitted_ms,? FROM ${clock}
     WHERE singleton=1 AND admitted_ms>0
       AND NOT EXISTS(SELECT 1 FROM yrg26_votes WHERE battle=0 AND voter=?)
       AND (SELECT count(*) FROM yrg26_games WHERE author=? AND added>admitted_ms-300000)<20
@@ -122,18 +141,19 @@ export async function scheduledPoll(req:Request,db:Database,env:Settings,resolve
  }
  statements.push(adding?
   db.prepare(`INSERT INTO yrg26_votes (battle,voter,game,at)
-    SELECT ?,?,g.key,c.admitted_ms FROM yrg26_games g CROSS JOIN yrg26_clock c
+    SELECT ?,?,g.key,c.admitted_ms FROM yrg26_games g CROSS JOIN ${clock} c
     WHERE c.singleton=1 AND c.admitted_ms>0 AND g.key=${target}
     ON CONFLICT(battle,voter) DO NOTHING`).bind(match,voter,...params):
   db.prepare(`DELETE FROM yrg26_votes WHERE battle=? AND voter=? AND game=${target}
-    AND (SELECT admitted_ms FROM yrg26_clock WHERE singleton=1)>0`).bind(match,voter,...params));
- statements.push(db.prepare("SELECT admitted_ms FROM yrg26_clock WHERE singleton=1").bind());
+    AND (SELECT admitted_ms FROM ${clock} WHERE singleton=1)>0`).bind(match,voter,...params));
+ statements.push(db.prepare(`SELECT admitted_ms FROM ${clock} WHERE singleton=1`).bind());
  const result=await db.batch<{admitted_ms:number}>(statements);
  const admitted=result.at(-1)!.results[0].admitted_ms;
  const changed=!!result.at(-2)!.meta.changes;
  const next=await (await snapshot(req,db,env)).view();
  const conflict=(error:string)=>response({...next,changed:false,error},409);
- if(!admitted)return conflict("Voting for that matchup has closed.");
+ if(!admitted)return conflict(ctl&&next.event.ballot===event.ballot?
+  "The controls or your session changed. Check your vote and try again.":"Voting for that matchup has closed.");
  if(next.event.match!==match)return response({...next,changed,key:game});
  const pick=next.games.find(g=>g.key===game||!!app&&g.steamId===app);
  const active=next.games.find(g=>g.mine);

@@ -43,24 +43,30 @@ export function fromSite(req:Request){
 // One indexed read for requests whose board hasn't changed. The client revision
 // is a hint only. The current server session is verified on every request.
 export const SQL_TIME="CAST(round(COALESCE(unixepoch('subsec'),unixepoch())*1000) AS INTEGER)";
-export async function sessionSnapshot(req:Request,db:Database,env:TwitchEnv,scheduled=false){
+export async function sessionSnapshot(req:Request,db:Database,env:TwitchEnv,scheduled:boolean|"manual"=false){
  const config=configFor(req,env), raw=getCookie(req,"session");
  const digest=config&&raw?await hash(raw):"";
- type Snapshot={serverNow:number;opens:number|null;ready:number|null;revision:string;id:string|null;name:string|null;avatar:string|null};
- const timing=scheduled?`${SQL_TIME} AS serverNow,
+ type Snapshot={captured_ms?:number|null;prior_opens?:number|null;prior_ready?:number|null;
+  version?:number;timers?:string|null;admins?:string;serverNow:number;opens:number|null;ready:number|null;revision:string;id:string|null;name:string|null;avatar:string|null};
+ const manual=scheduled==="manual";
+ const timing=manual?`${SQL_TIME} AS serverNow,
+   CASE WHEN m.singleton IS NULL THEN (SELECT ready_ms FROM yrg26_clock WHERE singleton=1) ELSE m.prior_ready END AS ready,
+   CASE WHEN m.singleton IS NULL THEN (SELECT opens_ms FROM yrg26_schedule WHERE singleton=1) ELSE m.prior_opens END AS opens,
+   m.captured_ms,m.version,m.timers,m.admins`:scheduled?`${SQL_TIME} AS serverNow,
    (SELECT ready_ms FROM yrg26_clock WHERE singleton=1) AS ready,
    (SELECT opens_ms FROM yrg26_schedule WHERE singleton=1) AS opens`:
    "0 AS serverNow,NULL AS ready,NULL AS opens";
  const res=await db.prepare(`SELECT ${timing},r.revision,p.id,p.name,p.avatar FROM poll_revision r
-  LEFT JOIN auth_sessions s ON s.digest=? AND s.client=? AND s.expires>?
+  ${manual?"LEFT JOIN yrg_manual m ON m.singleton=r.singleton":""}
+  LEFT JOIN auth_sessions s ON s.digest=? AND s.client=? AND s.expires>${manual?SQL_TIME:"?"}
   LEFT JOIN twitch_profiles p ON p.id=s.user_id WHERE r.singleton=1`)
-  .bind(digest,config?.id||"",Date.now()).all<Snapshot>();
+  .bind(digest,config?.id||"",...(manual?[]:[Date.now()])).all<Snapshot>();
  const row=res.results[0];
  if(!row?.revision)throw Error("Database schema unavailable");
  const account=row.id&&row.name&&row.avatar?{id:row.id,name:row.name,avatar:row.avatar}:null;
  // Include session identity to avoid keeping another account's active checkmark.
  const revision=await hash(JSON.stringify([row.revision,!!config,account?digest:"guest"]));
- return {account,revision,opens:row.opens,ready:row.ready,serverNow:row.serverNow}
+ return {account,revision,digest,client:config?.id||"",control:manual&&row.captured_ms?{captured:row.captured_ms,version:row.version!,timers:row.timers,admins:row.admins!}:null,opens:row.opens,ready:row.ready,serverNow:row.serverNow}
 }
 async function getJSON(url:string,init:RequestInit){
  const res=await fetch(url,{...init,redirect:"error",cache:"no-store",signal:AbortSignal.timeout(8000)});
@@ -95,13 +101,14 @@ export async function auth(req:Request,db:Database,env:TwitchEnv){
  if(url.pathname==="/api/auth/twitch"){
   if(req.headers.get("sec-fetch-site")==="cross-site")return problem(403,"Sign in from the poll.");
   const state=random(),browser=random();
+  const returnToAdmin=url.searchParams.get("return")==="admin";
   await db.batch([
    db.prepare("DELETE FROM auth_attempts WHERE expires<=?").bind(now),
    db.prepare("DELETE FROM auth_sessions WHERE expires<=?").bind(now),
    db.prepare("INSERT INTO auth_attempts (state_hash,browser_hash,expires) VALUES(?,?,?)").bind(await hash(state),await hash(browser),now+600000)
   ]);
   const params=new URLSearchParams({client_id:config.id,redirect_uri:config.redirect,response_type:"code",scope:"openid",state});
-  return redirectTo(idHost+"authorize?"+params,[setCookie(req,"login",browser,600)])
+  return redirectTo(idHost+"authorize?"+params,[setCookie(req,"login",browser,600),...(returnToAdmin?[setCookie(req,"destination",browser,600)]:[])])
  }
  if(url.pathname!==callback)return problem(404,"Unknown sign-in route.");
  const state=url.searchParams.get("state")||"", browser=getCookie(req,"login");
@@ -140,6 +147,7 @@ export async function auth(req:Request,db:Database,env:TwitchEnv){
    db.prepare("DELETE FROM auth_sessions WHERE digest=?").bind(await hash(old)),
    db.prepare("INSERT INTO auth_sessions (digest,user_id,client,expires) VALUES(?,?,?,?)").bind(await hash(token),id,config.id,now+ttl*1000)
   ]);
-  return redirectTo("/",[clear,setCookie(req,"session",token,ttl)])
+  const toAdmin=getCookie(req,"destination")===browser;
+  return redirectTo(toAdmin?"/admin":"/",[clear,setCookie(req,"session",token,ttl),...(toAdmin?[setCookie(req,"destination","",0)]:[])])
  }catch{return failed()}
 }

@@ -43,12 +43,33 @@ function Winner({event}:{event:EventState}){
       <p className="yrg-eyebrow"><Trophy size={17} aria-hidden="true"/>{game?"Marathon winner":"Voting closed"}</p>
       <h2 id="yrg-winner">{game?.name||"No winner"}</h2>
       {event.count>=16&&game&&opponent&&result?<p>Seed #{game.seed} · Final against {opponent.name} · {result.map(n=>numbers.format(n)).join("–")}{final?.tie?" · Won on tiebreak":""}</p>:
-        <p>{game?"Fewer than 16 games qualified. The top game in open voting wins at midnight.":"No games were suggested before midnight."}</p>}
+        <p>{game?"Fewer than 16 games qualified. The leader in open voting won.":"No games were suggested before voting closed."}</p>}
     </div>
   </section>
 }
 
+function Intermission({event,offline}:{event:EventState;offline:boolean}){
+  const id=event.next??0;
+  const upcoming=id>0?event.battles[id-1]:null;
+  const previous=event.last?event.battles[event.last-1]:null;
+  const first=event.last===-1;
+  return <section className="yrg-break" id="battle-now" aria-labelledby="yrg-event-name">
+    <p className="yrg-eyebrow" role="status">{offline?"Reconnecting":first?"Waiting for open voting":id===0?"Open voting closed":id===1?"Open voting finished":"Battle "+pad(id-1)+" finished"}</p>
+    <h2 id="yrg-event-name">{upcoming?"Up next · "+upcoming.round+" · Battle "+pad(id):first?"Pick Rage’s next marathon":"Waiting for more nominations"}</h2>
+    {upcoming?.left&&upcoming.right?
+      <div className="yrg-faceoff">
+       <div><WinnerArt game={upcoming.left}/><strong>{upcoming.left.name}</strong></div>
+       <b>VS</b>
+       <div><WinnerArt game={upcoming.right}/><strong>{upcoming.right.name}</strong></div>
+      </div>:null}
+    <p className="yrg-note">{first?"Voting will open here. The top 16 games make the bracket.":id===0?
+      event.count+" of 16 games nominated. Your picks are saved while we wait for voting to reopen.":
+      (previous?.winner?previous.winner.name+" advances. ":"")+"Waiting for the next battle to start."}</p>
+  </section>
+}
+
 export function EventHeading({event,now,offline}:Props&{offline:boolean}){
+  if(event.phase==="waiting")return <Intermission event={event} offline={offline}/>;
   if(event.phase==="finished")return <Winner event={event}/>;
   if(event.phase==="standby")return <section id="battle-now" className="yrg-clock" aria-live="polite">
     <div>
@@ -74,11 +95,11 @@ export function EventHeading({event,now,offline}:Props&{offline:boolean}){
       </p>}
       <h2 id="yrg-event-name">{stage||(event.extended?"Voting extended":before?"Open voting starts soon":"Open voting")}</h2>
       <p className="yrg-instructions">{instructions}{" "}
-        <a href="#battle-schedule">Schedule <ArrowDown size={13} aria-hidden="true"/></a>
+        <a href="#battle-schedule">{event.manual?"Bracket":"Schedule"} <ArrowDown size={13} aria-hidden="true"/></a>
       </p>
     </div>
     <div className="yrg-remaining">
-      <span>{offline||waiting?status:event.extended?"Until midnight ET":(before?"Starts":"Ends")+" at "+clock(cutoff)+" ET"}</span>
+      <span>{offline||waiting?status:event.manual?"Time left":event.extended?"Until midnight ET":(before?"Starts":"Ends")+" at "+clock(cutoff)+" ET"}</span>
       <Countdown now={now} end={cutoff} label={event.extended?"Time until midnight":before?"Time until voting opens":"Time left in "+(stage||"open voting")}/>
     </div>
   </section>
@@ -102,8 +123,8 @@ function MatchRow({event,battle,now}:Props&{battle:Battle}){
   const {id,start,end,left,right}=battle;
   const open=event.phase==="battle"&&event.match===id;
   const cancelled=event.phase==="finished"&&event.count<16;
-  const complete=!cancelled&&event.match>id;
-  const next=id===Math.max(1,event.match+1);
+  const complete=event.manual?!!battle.winner:!cancelled&&event.match>id;
+  const next=event.manual?id===event.next:id===Math.max(1,event.match+1);
   const both=!!left&&!!right;
   const seconds=Math.max(0,Math.round((end-start)/1000));
   const length=seconds%60===0?seconds/60+" min":Math.floor(seconds/60)+"m "+seconds%60+"s";
@@ -111,7 +132,7 @@ function MatchRow({event,battle,now}:Props&{battle:Battle}){
   return <li data-battle={id} className={"yrg-match"+(open?" current":"")+(complete?" done":"")}
     aria-current={open?"step":undefined}>
     <span className="yrg-number"><span className="sr-only">Battle </span>{pad(id)}</span>
-    {event.extended||cancelled?<span className="yrg-slot">{cancelled?"No battle":id===1?"After game 16":"After battle "+(id-1)}</span>:
+    {event.manual?<span className="yrg-slot">{open?"Voting open":complete?"Voting closed":cancelled?"No battle":next?"Up next":"Waiting"}</span>:event.extended||cancelled?<span className="yrg-slot">{cancelled?"No battle":id===1?"After game 16":"After battle "+(id-1)}</span>:
     <span className="yrg-slot">
       <time dateTime={new Date(start).toISOString()}>{clock(start).replace(/ (AM|PM)$/,"")}</time>–
       <time dateTime={new Date(end).toISOString()}>{end===event.deadline?"Midnight":clock(end)}</time>
@@ -123,25 +144,25 @@ function MatchRow({event,battle,now}:Props&{battle:Battle}){
     </span>
     <span className="yrg-match-status">
       {open?<Countdown end={end} now={now} label={"Time left in battle "+id}/>:complete?result:
-        cancelled?"Closed":event.extended?"Pending":next?"Up next":length}
+        cancelled?"Closed":event.manual?"—":event.extended?"Pending":next?"Up next":length}
     </span>
   </li>
 }
 
 export function EventSchedule({event,now}:Props){
-  if(event.opens===null)return null;
+  if(event.opens===null&&!event.manual)return null;
   const rounds=[...new Set(event.battles.map(b=>b.round))];
   return <section id="battle-schedule" className="yrg-schedule" aria-labelledby="yrg-schedule-title">
     <div className="yrg-schedule-title">
       <div>
-        <h2 id="yrg-schedule-title">Battle schedule</h2>
-        <p>All times Eastern · {event.extended?"Times lock in when the 16th game is suggested.":
+        <h2 id="yrg-schedule-title">{event.manual?"Tournament bracket":"Battle schedule"}</h2>
+        {event.manual?<p>{event.phase==="finished"?"Final results":"16 games · Single elimination"}</p>:<p>All times Eastern · {event.extended?"Times lock in when the 16th game is suggested.":
            event.phase==="finished"&&event.count<16?"Open voting ended at midnight. No battles took place.":
-           "Open voting from "+clock(event.opens)+" to "+clock(event.closes)}</p>
+           "Open voting from "+clock(event.opens!)+" to "+clock(event.closes)}</p>}
       </div>
       <a href="#battle-now">{event.phase==="battle"?"Current battle":"Back to top"} <ArrowUp size={14} aria-hidden="true"/></a>
     </div>
-    <p className="yrg-tie-rule">{event.phase==="before"||event.phase==="open"?
+    <p className="yrg-tie-rule">{!event.manual&&(event.phase==="before"||event.phase==="open")?
       "If fewer than 16 games enter, voting stays open and battles shorten. At midnight the top game wins if the bracket never starts. ":""}{event.tieRule}</p>
     {rounds.map(round=>{
       const battles=event.battles.filter(b=>b.round===round);

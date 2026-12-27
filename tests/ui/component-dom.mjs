@@ -126,7 +126,7 @@ const createDOM=()=>{
 };
 export async function mount(kind,previewFile=process.env.YRG_TEST_HTML,storage=new Map(),options={}){
   const serviceDir=root;
-  const actual=clientBundle();
+  const actual=options.bundle??clientBundle();
   const css=fs.readFileSync(path.join(serviceDir,"app/globals.css"),"utf8");
   const backend=openApp(":memory:");
   const loc=new URL(options.origin||"http://127.0.0.1:4788/");

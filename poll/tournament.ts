@@ -10,8 +10,9 @@ export const SEED_PAIRS:readonly [number,number][]=[
 export type Seed={key:string;name:string;art:string;steamId?:number|null;seed:number};
 export type Battle={id:number;round:"Round of 16"|"Quarterfinal"|"Semifinal"|"Final";start:number;end:number;
  source:[number,number];left:Seed|null;right:Seed|null;votes:[number,number];winner:Seed|null;tie:boolean};
-export type EventState={phase:"standby"|"before"|"open"|"battle"|"finished";match:number;opens:number|null;closes:number;
- deadline:number;ends:number;seeds:Seed[];battles:Battle[];champion:Seed|null;tieRule:string;extended:boolean;count:number};
+export type EventState={phase:"waiting"|"standby"|"before"|"open"|"battle"|"finished";match:number;opens:number|null;closes:number;
+ deadline:number;ends:number;seeds:Seed[];battles:Battle[];champion:Seed|null;tieRule:string;extended:boolean;count:number;
+ manual?:boolean;status?:"waiting"|"running"|"finished";next?:number|null;last?:number;ballot?:string};
 export type Tallies=Record<number,Record<string,number>>;
 
 // One immutable start from Turso. No fallback to the browser, deployment time

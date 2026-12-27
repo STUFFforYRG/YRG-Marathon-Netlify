@@ -13,6 +13,7 @@ import {connect} from "../db/libsql.mjs";
 
 const dir=join(import.meta.dirname,"..");
 assert(existsSync(join(dir,".next/BUILD_ID")),"Build with npm run build first");
+const manual=process.argv.includes("--manual");
 const tournament=process.argv.includes("--tournament");
 // A late launch on Dec 26 at 8:07 PM Eastern leaves 173 minutes for battles.
 const openAt=Date.parse("2026-12-26T20:07:00-05:00");
@@ -21,7 +22,8 @@ const deadline=Date.parse("2026-12-27T05:00:00Z");
 let eventClock=openAt-1;
 Object.assign(process.env,{
  NODE_ENV:"production",NEXT_TELEMETRY_DISABLED:"1",PUBLIC_ORIGIN:origin,
- YRG_TOURNAMENT:tournament?"2026-12-26":"",
+ YRG_OWNER_TWITCH_ID:manual?"99001":"",
+ YRG_TOURNAMENT:manual?"manual":tournament?"2026-12-26":"",
  TURSO_DATABASE_URL:"libsql://poll-test.turso.io",TURSO_AUTH_TOKEN:"fake-test-token"
 });
 const fixture=createFixture(":memory:");
@@ -34,10 +36,12 @@ globalThis.fetch=async function(input,init){
  return fakeProvider(dest);
 };
 await applySchema(connect(process.env,fixture.fetch));
-if(tournament){
+if(tournament||manual){
+ if(manual)eventClock=Date.now();
  // Change only the fixture's SQL clock. OAuth and the Next server keep real time.
  fixture.db.function("unixepoch",{varargs:true},()=>eventClock/1000);
  await applyTournament(connect(process.env,fixture.fetch));
+ if(manual)for(const name of ["manual","handoff"])fixture.db.exec(readFileSync(join(dir,"db",name+".sql"),"utf8"));
 }
 let server,app;
 const stats={routes:5,staticFiles:0,requests:0,logins:0};
@@ -68,6 +72,109 @@ const wire={
   });
  }
 };
+async function checkManual(guest,alice,other,bob){
+ const path="/api/admin";
+ const own=async(c,suffix="")=>{
+  const res=await c.get(path+suffix);
+  assert.equal(res.status,200);
+  assert.match(res.headers.get("cache-control"),/no-store/);
+  return res.json();
+ };
+ const post=async(c,body,version)=>{
+  const res=await c.post(path,{version,...body});
+  const data=await res.json();
+  assert.equal(res.status,200,data.error);
+  return data.control;
+ };
+ const page=await guest.get("/admin");
+ assert.equal(page.status,200);
+ const html=await page.text();
+ assert.match(page.headers.get("x-frame-options"),/DENY/);
+ const assets=[...new Set([...html.matchAll(/(?:href|src)="(\/_next\/static\/[^"]+\.(?:js|css)(?:\?[^"]*)?)"/g)].map(m=>m[1]))];
+ let body=html;
+ for(const file of assets){
+  const res=await guest.get(file);
+  assert.equal(res.status,200);
+  body+=await res.text();
+ }
+ for(const key of ["TWITCH_CLIENT_SECRET","TURSO_AUTH_TOKEN","YRG_OWNER_TWITCH_ID","offlinefakesecret","fake-test-token","yrg_manual_audit"])assert(!body.includes(key));
+ assert(body.includes("Manage admins"));
+ stats.routes++;stats.staticFiles+=assets.length;
+ const returned=mock.browser(wire);
+ const first=await returned.get("/api/auth/twitch?return=admin");
+ const state=new URL(first.headers.get("location")).searchParams.get("state");
+ const callback=await mock.callback(returned,state,mock.profile(99003));
+ assert.equal(new URL(callback.headers.get("location"),origin).pathname,"/admin");
+ assert.equal((await own(returned)).role,"voter");
+ assert.equal((await own(guest)).role,"guest");
+ assert.equal((await own(alice)).role,"owner");
+ assert.equal((await own(bob)).role,"voter");
+ assert.equal((await own(alice,"?account=99002")).control.candidate.id,"99002");
+ assert.equal((await bob.get(path+"?account=99001")).status,403);
+ assert.equal((await guest.post(path,{action:"grant",id:"99002",version:1})).status,401);
+ assert.equal((await bob.post(path,{action:"grant",id:"99002",version:1})).status,403);
+ let ctl=await post(alice,{action:"grant",id:"99002"},1);
+ assert.equal((await own(bob)).role,"admin");
+ assert.equal((await bob.post(path,{action:"grant",id:"99003",version:ctl.version})).status,403);
+ ctl=await post(bob,{action:"defaults",seconds:[30,40,50,60]},ctl.version);
+ ctl=await post(alice,{action:"override",match:1,seconds:20},ctl.version);
+ const start={action:"start",match:0,seconds:180,version:ctl.version};
+ const duel=await Promise.all([alice.post(path,start),bob.post(path,start)]);
+ assert.deepEqual(duel.map(x=>x.status).sort(),[200,409]);
+ ctl=(await own(alice)).control;
+ assert.equal(ctl.event.status,"running");
+ ctl=await post(bob,{action:"adjust",match:0,seconds:120},ctl.version);
+ assert.equal(ctl.event.ends,eventClock+120000);
+ const entries=JSON.parse(readFileSync(join(dir,"poll/steam.json"),"utf8")).slice(0,16);
+ const cast=(c,e,g,action="add")=>c.post("/api/poll",{action,match:e.match,ballot:e.ballot,name:g.name,key:g.key,steamId:g.steamId});
+ for(const [i,[steamId,name]] of entries.entries()){
+  const person=i?await mock.login(wire,99010+i):alice;
+  assert.equal((await cast(person,ctl.event,{steamId,name})).status,200);
+  eventClock+=250;
+ }
+ const live=await other.poll();
+ assert.equal(live.games.length,16);
+ assert.equal((await cast(other,ctl.event,live.games[1])).status,409);
+ eventClock=ctl.event.ends;
+ const closed=await guest.poll();
+ assert.equal(closed.event.next,1);
+ assert.equal((await cast(alice,ctl.event,live.games[0],"remove")).status,409);
+ ctl=await post(other,{action:"revoke",id:"99002"},ctl.version);
+ assert.equal((await own(bob)).role,"voter");
+ assert.equal((await bob.post(path,{action:"start",match:1,seconds:20,version:ctl.version})).status,403);
+ for(let id=1;id<=15;id++){
+  eventClock+=5000;
+  const ready=await guest.poll();
+  assert.equal(ready.event.status,"waiting");
+  assert.equal(ready.event.next,id);
+  const seconds=ctl.plan.overrides[id]??ctl.plan.defaults[id<=8?0:id<=12?1:id<=14?2:3];
+  const command={action:"start",match:id,seconds,version:ctl.version};
+  ctl=await post(alice,command,ctl.version);
+  assert.equal((await other.post(path,command)).status,409);
+  const e=ctl.event, b=e.battles[id-1];
+  assert.equal(e.match,id);
+  assert.equal(e.ends,eventClock+seconds*1000);
+  assert.equal((await cast(bob,e,b.right)).status,200);
+  if(id===1){
+   assert.equal((await cast(bob,e,b.right,"remove")).status,200);
+   assert.equal((await cast(bob,e,b.right)).status,200);
+  }
+  const fresh=await bob.poll();
+  assert.equal(fresh.games[1].mine,true);
+  assert.equal(fresh.games[1].avatars[0],bob.profile.avatar);
+  eventClock=e.ends;
+  const res=await guest.get("/api/poll",{"x-yrg-revision":fresh.revision});
+  const done=await res.json();
+  assert.equal(done.event.status,id<15?"waiting":"finished");
+  assert.equal(done.event.battles[id-1].winner.key,b.right.key);
+  assert.equal((await cast(bob,e,b.right,"remove")).status,409);
+  if(id===15)assert.equal(done.event.champion.key,b.right.key);
+ }
+ assert.equal(mock.calls.unexpected,0);
+ assert.equal(mock.issues.length,0);
+ Object.assign(stats,{manual:true,adminRoute:true,verifiedReturn:true,logins:mock.calls.token,
+  grantRevoke:true,concurrentStarts:true,explicitBattles:15,automaticStarts:0});
+}
 async function checkTournament(guest,alice,other,bob){
  const path="/api/poll";
  const cast=(who,match,game,action="add")=>who.post(path,{action,match,name:game.name,key:game.key,steamId:game.steamId});
@@ -217,7 +324,7 @@ try{
  assert.equal(cookiePairs[1].length,2,"Callback must clear login cookie and set session separately");
  const other=await mock.login(wire,99001);
  const bob=await mock.login(wire,99002);
- if(tournament){
+ if(manual){await checkManual(guest,alice,other,bob)}else if(tournament){
   await checkTournament(guest,alice,other,bob);
  }else{
  const cast=(who,name,action="add")=>who.post("/api/poll",{action,name});
