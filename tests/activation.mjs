@@ -145,6 +145,16 @@ async function lateStart(){
   const voter=i?await mock.login(app,980001+i):client;
   const ballot=await vote(voter,0,games[i]);
   assert.equal(ballot.games.length,i+1);
+  if(i===14){
+   const extra=await mock.login(app,989899);
+   const temporary=await vote(extra,0,games[15]);
+   assert.equal(temporary.event.seeds.length,16);
+   const response=await extra.post("/api/poll",{action:"remove",name:games[15],match:0});
+   assert.equal(response.status,200);
+   const restored=await response.json();
+   assert.deepEqual([restored.event.count,restored.event.seeds.length],[15,15]);
+   assert.equal(app.fixture.db.prepare("SELECT ready_ms FROM yrg26_clock").get().ready_ms,null);
+  }
   now+=1000;
  }
  close(app);

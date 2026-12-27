@@ -93,7 +93,8 @@ try{
  assert.equal((await restored.post("/api/poll",{action:"remove",name:"Outer Wilds"},{cookie})).status,401);
  const again=await mock.login(second,760802);
  assert.equal((await cast(again,"Outer Wilds","remove")).status,200);
- assert.deepEqual((await restored.poll()).games[0].avatars,[]);
+ assert.deepEqual((await restored.poll()).games,[]);
+ assert.equal(second.fixture.db.prepare("SELECT count(*) n FROM games WHERE steam_id=753640").get().n,1);
  const expiredState=await mock.start(restored);
  second.fixture.db.exec("UPDATE auth_attempts SET expires=0");
  const invalid=await mock.callback(restored,expiredState,p);

@@ -121,14 +121,20 @@ async function configured(){
     board({outerwilds:[a]},"outerwilds");
     assert.equal((await guest.poll()).games[0].score,1);
     await activate(get(".undo-vote"),"Enter");
-    board({outerwilds:[]});
+    board({});
+    assert(app.d.activeElement===get(".filter input"));
+    await suggest("Outer Wilds");
     await activate(get(".vote")," ");
+    board({});
+    assert(app.d.activeElement===get(".filter input"));
+    await suggest("Outer Wilds");
     board({outerwilds:[a]},"outerwilds");
     await suggest("Balatro");
     assert.match(get('dialog[open] [role="alert"]').textContent,/undo/i);
     await activate(get("dialog .close"),"Enter");
     board({outerwilds:[a]},"outerwilds");
-    assert.equal((await guest.poll()).games.length,1,"Blocked nomination created a row");
+    assert.equal((await guest.poll()).games.length,1);
+    assert.equal(app.backend.fixture.db.prepare("SELECT count(*) n FROM games").get().n,1,"Blocked nomination created a row");
 
     const b=await mock.login(app.backend,86102);
     const vote=await b.post("/api/poll",{action:"add",name:"Outer Wilds"});
@@ -166,7 +172,7 @@ async function configured(){
     get(".signin");
     assert(!find(".signout"));
     board({outerwilds:[b],stardewvalley:[a]});
-    assert.deepEqual(ui.writes,[200,200,200,409,200,401],"Unexpected vote API response sequence");
+    assert.deepEqual(ui.writes,[200,200,200,200,200,409,200,401],"Unexpected vote API response sequence");
     assert.equal(mock.calls.token,4);
     assert.equal(mock.calls.unexpected,0);
     assert.equal(mock.issues.length,0);

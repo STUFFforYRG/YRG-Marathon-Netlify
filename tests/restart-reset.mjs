@@ -113,7 +113,7 @@ try{
  assert.equal(x.event.ends,old.event.ends);assert.notEqual(x.event.ballot,old.event.ballot);
  assert.deepEqual(eventVotes(),[]);assert.deepEqual(nominations(),names);assert.deepEqual(ordinary(),regular);
  const cleared=await same.poll();
- assert.deepEqual(cleared.games.map(g=>[g.name,g.mine,g.score,g.avatars]),[["Balatro",false,0,[]]]);
+ assert.deepEqual([cleared.games,cleared.event.count,cleared.event.seeds],[[],0,[]]);
  await expect(vote(same,old,"Balatro"),409);await expect(vote(same,x,"Balatro"));
  // Same actor, same timestamp and same payload, with one new vote between commits.
  await pending(()=>send(mod,x,reset(0)),async()=>{

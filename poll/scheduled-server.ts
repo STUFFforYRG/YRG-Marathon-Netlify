@@ -2,13 +2,16 @@ import type {Database} from "../db/libsql.mjs";
 import {configFor,fromSite,sessionSnapshot,SQL_TIME} from "./auth";
 import {clean,compact,enrich,order,type Choice,type Standing} from "./catalog";
 import {manualEvent} from "./manual";
-import {controlState,getRole,isManual,type Settings} from "./manual-control";
+import {controlState,getRole,isManual,keepOpeningLock,type Settings} from "./manual-control";
 import {EVENT_ID,HOUR,MIDNIGHT,phaseAt,eventAt,type Tallies} from "./tournament";
 
 type Row={key:string;name:string;art:string;steam_id:number|null;added:number;score:number;mine:number;avatars:string;tallies:string};
 
 type ResolveGame=(title:string,id:number|null,art?:string)=>Choice;
 type Input={ballot?:string;action?:string;match?:number;name?:string;key?:string;steamId?:number;art?:string};
+
+// All opening eligibility checks count distinct voted games, not metadata.
+export const qualifierCount="(SELECT count(DISTINCT game) FROM yrg26_votes WHERE battle=0)";
 
 // The qualifier and each completed battle become immutable once their time
 // window closes. Subsequent requests derive the same bracket after cold starts.
@@ -39,7 +42,7 @@ export async function snapshot(req:Request,db:Database,env:Settings,ses?:Awaited
  const manage=manual&&(role==="admin"||role==="owner");
  if(!Number.isSafeInteger(serverNow)||serverNow<=0)throw Error("Clock unavailable");
  const {match,extended,closes}=ctl?{match:ctl.phase.match,extended:false,closes:ctl.phase.ends}:phaseAt(serverNow,opens,ready);
- const revision=[env.YRG_TOURNAMENT,ctl?.version,manage?1:0,opens??"standby",base,match,extended?1:0,closes].join(".");
+ const revision=[env.YRG_TOURNAMENT,timers&&keepOpeningLock(session,timers,env)?1:0,ctl?.version,manage?1:0,opens??"standby",base,match,extended?1:0,closes].join(".");
  const user=account?{name:account.name,avatar:account.avatar}:null;
  const voter=account?.id||"";
  async function view(){
@@ -53,9 +56,9 @@ export async function snapshot(req:Request,db:Database,env:Settings,ses?:Awaited
    return enrich({key:row.key,name:row.name,art:row.art,steamId:row.steam_id,added:row.added,
     mine:!!row.mine,score:row.score,avatars:JSON.parse(row.avatars) as string[]});
   }).sort(order);
-  const event=timers?manualEvent(serverNow,timers.windows,rows,tallies,timers.legacyFinished):eventAt(serverNow,opens,ready,rows,tallies);
+  const event=timers?manualEvent(serverNow,timers.windows,rows,tallies,timers.legacyFinished,keepOpeningLock(session,timers,env)):eventAt(serverNow,opens,ready,rows,tallies);
   let games:Standing[]=[];
-  if(event.phase==="open")games=rows;
+  if(event.phase==="open")games=rows.filter(g=>g.score>0);
   if(event.phase==="battle"){
    const b=event.battles[match-1];
    games=[b.left,b.right].map(seed=>{
@@ -146,10 +149,22 @@ export async function scheduledPoll(req:Request,db:Database,env:Settings,resolve
     ON CONFLICT(battle,voter) DO NOTHING`).bind(match,voter,...params):
   db.prepare(`DELETE FROM yrg26_votes WHERE battle=? AND voter=? AND game=${target}
     AND (SELECT admitted_ms FROM ${clock} WHERE singleton=1)>0`).bind(match,voter,...params));
- statements.push(db.prepare(`SELECT admitted_ms FROM ${clock} WHERE singleton=1`).bind());
- const result=await db.batch<{admitted_ms:number}>(statements);
+ const voteIndex=statements.length-1;
+ if(!ctl&&match===0){
+  // Only the legacy scheduled writer uses ready_ms. Correct its old
+  // row-count trigger inside this same batch, never on a read or after lock.
+  statements.push(db.prepare(`UPDATE yrg26_clock SET ready_ms=
+   CASE WHEN ${qualifierCount}>=16 THEN COALESCE(ready_ms,admitted_ms) ELSE NULL END
+   WHERE singleton=1 AND admitted_ms>0`).bind());
+ }
+ // The last vote can disappear again before the post-commit snapshot.
+ // Distinguish that race from the new-game quota at the time of the write.
+ statements.push(db.prepare(`SELECT admitted_ms,EXISTS(
+   SELECT 1 FROM yrg26_games WHERE key=${target}) AS recorded
+   FROM ${clock} WHERE singleton=1`).bind(...params));
+ const result=await db.batch<{admitted_ms:number;recorded:number}>(statements);
  const admitted=result.at(-1)!.results[0].admitted_ms;
- const changed=!!result.at(-2)!.meta.changes;
+ const changed=!!result[voteIndex].meta.changes;
  const next=await (await snapshot(req,db,env)).view();
  const conflict=(error:string)=>response({...next,changed:false,error},409);
  if(!admitted)return conflict(ctl&&next.event.ballot===event.ballot?
@@ -158,6 +173,6 @@ export async function scheduledPoll(req:Request,db:Database,env:Settings,resolve
  const pick=next.games.find(g=>g.key===game||!!app&&g.steamId===app);
  const active=next.games.find(g=>g.mine);
  if(adding&&active&&active.key!==pick?.key)return conflict("Undo your current vote before picking another game.");
- if(adding&&!pick)return conflict("Too many new games. Try again in a few minutes.");
+ if(adding&&!pick&&!result.at(-1)!.results[0].recorded)return conflict("Too many new games. Try again in a few minutes.");
  return response({...next,key:pick?.key??game,changed});
 }

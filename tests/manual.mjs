@@ -173,6 +173,69 @@ async function together(a,b,action){
  await rejected(a.post(adminURL,{version,...action}),[409]);
  return next;
 }
+async function positiveOnly(){
+ const app=create(), db=app.fixture.db;
+ process.env.YRG_OWNER_TWITCH_ID=OWNER;
+ const saved=process.env.YRG_FROZEN_OPENING;
+ delete process.env.YRG_FROZEN_OPENING;
+ try{
+  now=oldMidnight+90000;
+  migrate(app);
+  const owner=await mock.login(app,OWNER);
+  const a=await mock.login(app,VIEWER), b=await mock.login(app,VIEWER);
+  const first=await begin(owner,0,90);
+  const pick=async (who,id,action="add")=>{
+   const search=await ok(who.get("/api/search?offline=1&q=appid:"+id));
+   const item=search.games.find(game=>game.steamId===id);
+   assert(item);return ok(vote(who,0,item,action));
+  };
+  const original=await pick(a,72850);
+  const empty=await pick(b,72850,"remove");
+  assert.deepEqual([empty.games,empty.event.count,empty.event.seeds],[[],0,[]]);
+  assert.equal(empty.event.ends,first.event.ends);
+  const special=await pick(b,489830);
+  assert.deepEqual(special.games.map(g=>g.steamId),[489830]);
+  assert.deepEqual(special.event.seeds.map(g=>g.steamId),[489830]);
+  const other=await mock.login(app,740000);
+  const back=await pick(other,72850);
+  assert.equal(back.games.find(g=>g.steamId===72850).added,original.games[0].added);
+  assert.equal(db.prepare("SELECT count(*) n FROM yrg26_games").get().n,2);
+  await pick(other,72850,"remove");
+  for(let i=0;i<14;i++)await ok(vote(await mock.login(app,740001+i),0,games[i]));
+  await ok(vote(other,0,games[0]));
+  assert.equal(db.prepare("SELECT count(*) n FROM yrg26_votes").get().n,16);
+  now=first.event.ends;
+  const waiting=await owner.poll();
+  assert.deepEqual([waiting.event.count,waiting.event.next,waiting.event.seeds.length],[15,0,15]);
+  assert(!waiting.event.battles[0].left);
+  await rejected(owner.post(adminURL,{version:first.version,action:"start",match:1,seconds:45}),[409]);
+  // Simulate the exact same data left by an OLD, already locked opening.
+  const captured=db.prepare("SELECT captured_ms t FROM yrg_manual").get().t;
+  process.env.YRG_FROZEN_OPENING=[captured,1,first.event.opens,first.event.ends].join(".");
+  const legacy=await owner.poll();
+  assert.equal(legacy.event.next,1);
+  assert.equal(legacy.event.seeds[15].steamId,72850);
+  await rejected(owner.post(adminURL,{version:first.version,action:"start",match:0,seconds:45}),[409]);
+  delete process.env.YRG_FROZEN_OPENING;
+  const more=await begin(owner,0,45);
+  assert.equal(more.event.count,15);
+  await ok(vote(other,0,games[0],"remove"));
+  const qualified=await pick(other,72850);
+  assert.equal(qualified.event.seeds.length,16);
+  now=more.event.ends;
+  const live=await begin(owner,1,10);
+  const pair=await a.poll();
+  assert.deepEqual(pair.event.seeds,qualified.event.seeds);
+  assert.deepEqual(pair.games.map(g=>g.score),[0,0]);
+  now=live.event.ends;
+  const closed=await a.poll();
+  assert.equal(closed.event.battles[0].winner.seed,1);
+  assert.equal(closed.event.next,2);
+ }finally{
+  if(saved===undefined)delete process.env.YRG_FROZEN_OPENING;else process.env.YRG_FROZEN_OPENING=saved;
+  close(app);
+ }
+}
 async function accessAndQualification(){
  now=oldMidnight+4*86400000;
  const app=create(), db=app.fixture.db;
@@ -319,15 +382,16 @@ async function accessAndQualification(){
  const added=await ok(vote(voter,0,games[3]));
  assert.equal(added.games.length,4);
  await ok(vote(voter,0,games[3],"remove"));
- assert.equal((await voter.poll()).event.count,4);
+ assert.equal((await voter.poll()).event.count,3);
  // A ballot queued before the owner closes the poll must lose if the
  // close commits first. Neither the vote nor the extra nomination may land.
  let ended;
  await rejected(beforeWrite(app,()=>vote(voter,0,games[4]),async()=>{
   ended=await command(owner,{action:"close",match:0});
  }),[409]);
- assert.equal((await voter.poll()).event.count,4);
+ assert.equal((await voter.poll()).event.count,3);
  assert.equal(ended.event.status,"waiting");assert.equal(ended.event.next,0);
+ assert.equal(db.prepare("SELECT count(*) n FROM yrg26_games").get().n,4,"Undone game stored, rejected game absent");
  await rejected(vote(voter,0,games[3]),[409]);
  now+=hour;
  assert.equal((await control(owner)).role,"guest");
@@ -569,6 +633,7 @@ async function cutoverAndBracket(){
 try{
  await migrationEdges();
  await sessionRaces();
+ await positiveOnly();
  await accessAndQualification();
  await cutoverAndBracket();
  assert.deepEqual(mock.issues,[]);

@@ -11,6 +11,6 @@ WHERE c.singleton=1 AND NOT EXISTS(SELECT 1 FROM yrg_manual)
   ('yrg_manual_record','yrg_manual_fence','yrg26_on_game','yrg26_on_art','yrg26_on_cast','yrg26_on_undo'))=6
  AND (s.opens_ms IS NOT NULL OR (c.ready_ms IS NULL AND NOT EXISTS (SELECT 1 FROM yrg26_games)
    AND NOT EXISTS (SELECT 1 FROM yrg26_votes)))
- AND ((c.ready_ms IS NULL AND (SELECT count(*) FROM yrg26_games)<16)
+ AND ((c.ready_ms IS NULL AND (SELECT count(DISTINCT game) FROM yrg26_votes WHERE battle=0)<16)
    OR (c.ready_ms IS NOT NULL AND (SELECT count(*) FROM yrg26_games)>=16))
 ON CONFLICT(singleton) DO NOTHING;

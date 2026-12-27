@@ -304,7 +304,7 @@ export default function Marathon(){
    document.querySelector<HTMLElement>(".signin")?.focus({preventScroll:true})
   }
  },[user]);
- // The summary button vanishes after Undo. Return to that game's Vote
+ // Undo can remove the summary or the final card. Return to its Vote
  // control, or the filter if it hid that game. Don't steal focus on refresh.
  useLayoutEffect(()=>{
    const key=summaryUndoFocus.current;
@@ -352,9 +352,10 @@ export default function Marathon(){
    // Another session may have voted between the write and its response.
    // Keep the summary focused while it still represents a current pick.
    const currentPick=result.games.find(g=>g.mine);
-   if(remove&&!currentPick&&from?.className==="undo-vote"&&document.activeElement===from)
-     summaryUndoFocus.current=choice.key;
    const item=result.games.find(g=>g.key===result.key);
+   if(remove&&from&&document.activeElement===from&&
+     (from.className==="undo-vote"?!currentPick:!item))
+     summaryUndoFocus.current=choice.key;
    if(suggest&&started===generation.current){
     closePanel();setFilter("");
     if(!modal)search.current?.focus({preventScroll:true})

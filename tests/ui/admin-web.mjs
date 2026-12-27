@@ -100,7 +100,7 @@ try{
  assert((await current.poll()).games[0].mine);
  const opening=(await state()).control;
  await activate(button("Reset votes")," ");
- assert.match(get(".mc-confirm p").textContent,/Nominated games stay/);
+ assert.match(get(".mc-confirm p").textContent,/projected bracket clear.*voted for again/);
  assert(button("Clear current votes").disabled);
  await typeValue(get(".mc-phrase input"),"RESET BATTLE 1");assert(button("Clear current votes").disabled);
  await typeValue(get(".mc-phrase input"),"RESET OPEN");
@@ -119,8 +119,7 @@ try{
  await activate(button("Clear current votes"),"Enter");
  assert.equal((await state()).control.event.ends,opening.event.ends);
  const reset=await current.poll();
- assert.equal(reset.games.length,1);assert.equal(reset.games[0].score,0);
- assert.equal(reset.games[0].avatars.length,0);assert(!reset.games[0].mine);
+ assert.deepEqual([reset.games,reset.event.seeds,reset.event.count],[[],[],0]);
  assert.notEqual(reset.event.ballot,opening.event.ballot);
  await activate(button("End voting early"));await keypress(button("Cancel"),"Escape");
  assert(!find(".mc-main .mc-confirm p"));assert.equal((await state()).control.event.match,0);

@@ -100,7 +100,8 @@ const readSql=`SELECT g.key,g.name,g.art,g.steam_id,g.added,
  (SELECT json_group_array(avatar) FROM
   (SELECT p.avatar FROM twitch_votes v JOIN twitch_profiles p ON p.id=v.voter
    WHERE v.game=g.key ORDER BY v.at DESC,v.voter)) AS avatars
- FROM games g`;
+ FROM games g
+ WHERE EXISTS(SELECT 1 FROM twitch_votes v WHERE v.game=g.key)`;
 function board(rows:Entry[]):Standing[] {
  return rows.map(row=>{
   const avatars=JSON.parse(row.avatars) as string[];

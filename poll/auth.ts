@@ -65,7 +65,7 @@ export async function sessionSnapshot(req:Request,db:Database,env:TwitchEnv,sche
  if(!row?.revision)throw Error("Database schema unavailable");
  const account=row.id&&row.name&&row.avatar?{id:row.id,name:row.name,avatar:row.avatar}:null;
  // Include session identity to avoid keeping another account's active checkmark.
- const revision=await hash(JSON.stringify([row.revision,!!config,account?digest:"guest"]));
+ const revision=await hash(JSON.stringify(["positive-standings-v1",row.revision,!!config,account?digest:"guest"]));
  return {account,revision,digest,client:config?.id||"",control:manual&&row.captured_ms?{captured:row.captured_ms,version:row.version!,timers:row.timers,admins:row.admins!}:null,opens:row.opens,ready:row.ready,serverNow:row.serverNow}
 }
 async function getJSON(url:string,init:RequestInit){

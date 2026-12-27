@@ -126,9 +126,11 @@ async function checkManual(guest,alice,other,bob){
  ctl=await post(bob,{action:"adjust",match:0,seconds:120},ctl.version);
  assert.equal(ctl.event.ends,eventClock+120000);
  const entries=JSON.parse(readFileSync(join(dir,"poll/steam.json"),"utf8")).slice(0,16);
+ const people=[];
  const cast=(c,e,g,action="add")=>c.post("/api/poll",{action,match:e.match,ballot:e.ballot,name:g.name,key:g.key,steamId:g.steamId});
  for(const [i,[steamId,name]] of entries.entries()){
   const person=i?await mock.login(wire,99010+i):alice;
+  people.push(person);
   assert.equal((await cast(person,ctl.event,{steamId,name})).status,200);
   eventClock+=250;
  }
@@ -148,10 +150,12 @@ async function checkManual(guest,alice,other,bob){
  assert.equal(ctl.event.ends,opening.ends);
  assert.notEqual(ctl.event.ballot,opening.ballot);
  const empty=await other.poll();
- assert.equal(empty.games.length,16);
- assert(empty.games.every(g=>!g.score&&!g.avatars.length&&!g.mine));
+ assert.deepEqual([empty.games,empty.event.seeds,empty.event.count],[[],[],0]);
  assert.equal((await cast(other,opening,live.games[0])).status,409);
  assert.equal((await cast(other,ctl.event,live.games[0])).status,200);
+ assert.equal((await guest.poll()).games.length,1);
+ for(let i=1;i<16;i++)assert.equal((await cast(people[i],ctl.event,live.games[i])).status,200);
+ assert.deepEqual((await guest.poll()).event.seeds,opening.seeds);
  eventClock=ctl.event.ends;
  const closed=await guest.poll();
  assert.equal(closed.event.next,1);

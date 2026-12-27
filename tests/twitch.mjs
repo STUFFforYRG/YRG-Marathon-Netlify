@@ -207,6 +207,7 @@ try{
   assert.deepEqual(raced.map(r=>r.status).sort(),[200,409]);
   const winningId=raced[0].status===200?2379780:268910;
   const afterRace=await guestBoard(guest,clients);
+  assert.equal(app.fixture.db.prepare("SELECT count(*) n FROM games").get().n,3);
   assert.equal(afterRace.length,3,'The rejected nomination must not leave an extra row');
   avatars(getGame(afterRace,winningId),[one]);
   const voters=await Promise.all([920000004,920000005].map((id,i)=>mock.login(i?other:app,id)));
