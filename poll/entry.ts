@@ -2,7 +2,7 @@ import {connect,type Database} from "../db/libsql.mjs";
 import {auth,type TwitchEnv} from "./auth";
 import {poll,reply,search} from "./server";
 
-type Settings=TwitchEnv & {PUBLIC_ORIGIN?:string;TURSO_DATABASE_URL?:string;TURSO_AUTH_TOKEN?:string};
+type Settings=TwitchEnv & {YRG_TOURNAMENT?:string;PUBLIC_ORIGIN?:string;TURSO_DATABASE_URL?:string;TURSO_AUTH_TOKEN?:string};
 const privateHeaders={"Cache-Control":"private, no-store","CDN-Cache-Control":"no-store","Netlify-CDN-Cache-Control":"no-store","Referrer-Policy":"no-referrer"};
 export function noHead(){return new Response(null,{status:405,headers:privateHeaders})}
 export async function handle(raw:Request,env:Settings,existing?:Database):Promise<Response>{
@@ -43,6 +43,7 @@ export async function handle(raw:Request,env:Settings,existing?:Database):Promis
 export function route(req:Request){
  return handle(req,{
   PUBLIC_ORIGIN:process.env.PUBLIC_ORIGIN,
+  YRG_TOURNAMENT:process.env.YRG_TOURNAMENT,
   TWITCH_CLIENT_ID:process.env.TWITCH_CLIENT_ID,
   TWITCH_CLIENT_SECRET:process.env.TWITCH_CLIENT_SECRET,
   TWITCH_REDIRECT_URI:process.env.TWITCH_REDIRECT_URI,

@@ -1,0 +1,143 @@
+import type {Database} from "../db/libsql.mjs";
+import {configFor,fromSite,sessionSnapshot,SQL_TIME,type TwitchEnv} from "./auth";
+import {clean,compact,enrich,order,type Choice,type Standing} from "./catalog";
+import {EVENT_ID,HOUR,MIDNIGHT,phaseAt,eventAt,type Tallies} from "./tournament";
+
+type Row={key:string;name:string;art:string;steam_id:number|null;added:number;score:number;mine:number;avatars:string;tallies:string};
+type Settings=TwitchEnv&{YRG_TOURNAMENT?:string};
+type ResolveGame=(title:string,id:number|null,art?:string)=>Choice;
+type Input={action?:string;match?:number;name?:string;key?:string;steamId?:number;art?:string};
+
+// The qualifier and each completed battle become immutable once their time
+// window closes. Subsequent requests derive the same bracket after cold starts.
+const standingsSQL=`SELECT g.key,g.name,g.art,g.steam_id,g.added,
+ (SELECT count(*) FROM yrg26_votes WHERE game=g.key AND battle=0) AS score,
+ EXISTS(SELECT 1 FROM yrg26_votes WHERE game=g.key AND battle=? AND voter=?) AS mine,
+ (SELECT json_group_array(avatar) FROM (
+   SELECT p.avatar FROM yrg26_votes v JOIN twitch_profiles p ON p.id=v.voter
+   WHERE v.game=g.key AND v.battle=? ORDER BY v.at DESC,v.voter
+ )) AS avatars,
+ (SELECT json_group_object(battle,n) FROM (
+   SELECT battle,count(*) n FROM yrg26_votes WHERE game=g.key AND battle>0 GROUP BY battle
+ )) AS tallies
+ FROM yrg26_games g`;
+
+function response(body:unknown,status=200){
+ return Response.json(body,{status,headers:{"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}})
+}
+async function snapshot(req:Request,db:Database,env:Settings){
+ const {account,serverNow,revision:base,opens,ready}=await sessionSnapshot(req,db,env,true);
+ if(!Number.isSafeInteger(serverNow)||serverNow<=0)throw Error("Clock unavailable");
+ const {match,extended,closes}=phaseAt(serverNow,opens,ready);
+ const revision=[EVENT_ID,opens??"standby",base,match,extended?1:0,closes].join(".");
+ const user=account?{name:account.name,avatar:account.avatar}:null;
+ const voter=account?.id||"";
+ async function view(){
+  const {results}=await db.prepare(standingsSQL).bind(match,voter,match).all<Row>();
+  if(opens===null&&results.length)throw Error("Unscheduled event contains prior results");
+  const tallies:Tallies={};
+  const rows=results.map(row=>{
+   for(const [id,n] of Object.entries(JSON.parse(row.tallies) as Record<string,number>)){
+    (tallies[Number(id)]??=Object.create(null))[row.key]=n;
+   }
+   return enrich({key:row.key,name:row.name,art:row.art,steamId:row.steam_id,added:row.added,
+    mine:!!row.mine,score:row.score,avatars:JSON.parse(row.avatars) as string[]});
+  }).sort(order);
+  const event=eventAt(serverNow,opens,ready,rows,tallies);
+  let games:Standing[]=[];
+  if(event.phase==="open")games=rows;
+  if(event.phase==="battle"){
+   const b=event.battles[match-1];
+   games=[b.left,b.right].map(seed=>{
+    const entry=rows.find(row=>row.key===seed?.key);
+    if(!entry)throw Error("Missing tournament game");
+    return {...entry,score:tallies[match]?.[entry.key]??0};
+   });
+  }
+  return {games,event,user,configured:!!configFor(req,env),revision,serverNow};
+ }
+ return {match,voter,serverNow,view,revision};
+}
+
+export async function scheduledPoll(req:Request,db:Database,env:Settings,resolveGame:ResolveGame){
+ if(env.YRG_TOURNAMENT!==EVENT_ID)return response({error:"Unknown event configuration."},503);
+ const snap=await snapshot(req,db,env);
+ if(req.method==="GET"){
+  if(req.headers.get("x-yrg-revision")===snap.revision)
+   return new Response(null,{status:204,headers:{"X-YRG-Time":String(snap.serverNow),"Cache-Control":"private, no-store"}});
+  return response(await snap.view());
+ }
+ const {voter,match}=snap;
+ if(!voter)return response({error:"Sign in with Twitch to vote."},401);
+ if(!fromSite(req)||req.method!=="POST")return response({error:"Use the poll on this site."},403);
+ if(!req.headers.get("content-type")?.startsWith("application/json"))return response({error:"Invalid request."},400);
+ const input=await req.json().catch(()=>null) as Input|null;
+ if(!input||typeof input.name!=="string"||(input.action!=="add"&&input.action!=="remove"))
+  return response({error:"Choose a game first."},400);
+ const current=await snap.view();
+ const reject=(error:string)=>response({...current,changed:false,error},409);
+ const {event}=current;
+ if(match===-2)return reject("Waiting for a start time.");
+ if(match===-1)return reject("Open voting hasn't started yet.");
+ if(match===16||event.opens===null)return reject("Voting has ended.");
+ if(input.match!==match)return reject("The ballot has changed. Check the current matchup.");
+ const name=clean(input.name);
+ if(!compact(name)||name.length>96||/(https?:|www\.|[<>])/i.test(name))return response({error:"Enter a valid game title."},400);
+ const steamId=Number.isSafeInteger(input.steamId)&&input.steamId!>0&&input.steamId!<100000000?input.steamId!:null;
+ const choice=resolveGame(name,steamId,input.art);
+ const adding=input.action==="add";
+ let game=choice.key;
+ if(match>0){
+  const side=current.games.find(g=>g.key===(input.key||choice.key));
+  if(!side||name!==side.name&&choice.key!==side.key||steamId&&steamId!==side.steamId)
+    return reject("Vote for one of the two games in this battle.");
+  game=side.key;
+ }else{
+  game=current.games.find(g=>g.steamId&&g.steamId===choice.steamId)?.key||game;
+ }
+ // Admission is decided inside BEGIN IMMEDIATE using database time, never
+ // a browser timestamp. The stamp is shared only by statements under this lock.
+ const battle=event.battles[match-1];
+ const admission=match===0?
+  db.prepare(`UPDATE yrg26_clock SET admitted_ms=CASE WHEN ${SQL_TIME}>=? AND ${SQL_TIME}<?
+   AND (${SQL_TIME}<? OR ready_ms IS NULL)
+   AND (SELECT opens_ms FROM yrg26_schedule WHERE singleton=1)=? THEN ${SQL_TIME} ELSE 0 END WHERE singleton=1`)
+    .bind(event.opens,MIDNIGHT,event.opens+HOUR,event.opens):
+  db.prepare(`UPDATE yrg26_clock SET admitted_ms=CASE WHEN ${SQL_TIME}>=? AND ${SQL_TIME}<?
+   AND (SELECT opens_ms FROM yrg26_schedule WHERE singleton=1)=?
+   THEN ${SQL_TIME} ELSE 0 END WHERE singleton=1`).bind(battle.start,battle.end,event.opens);
+ const statements=[admission];
+ const app=match===0?choice.steamId:null;
+ const target=app?"COALESCE((SELECT key FROM yrg26_games WHERE steam_id=?),?)":"?";
+ const params=app?[app,game]:[game];
+ if(match===0&&adding){
+  statements.push(db.prepare(`INSERT INTO yrg26_games (key,name,art,steam_id,added,author)
+    SELECT ${target},?,?,?,admitted_ms,? FROM yrg26_clock
+    WHERE singleton=1 AND admitted_ms>0
+      AND NOT EXISTS(SELECT 1 FROM yrg26_votes WHERE battle=0 AND voter=?)
+      AND (SELECT count(*) FROM yrg26_games WHERE author=? AND added>admitted_ms-300000)<20
+    ON CONFLICT(key) DO UPDATE SET art=excluded.art,steam_id=excluded.steam_id
+    WHERE (yrg26_games.art='' OR yrg26_games.steam_id IS NULL) AND excluded.art!=''`)
+    .bind(...params,choice.name,choice.art,app||null,voter,voter,voter));
+ }
+ statements.push(adding?
+  db.prepare(`INSERT INTO yrg26_votes (battle,voter,game,at)
+    SELECT ?,?,g.key,c.admitted_ms FROM yrg26_games g CROSS JOIN yrg26_clock c
+    WHERE c.singleton=1 AND c.admitted_ms>0 AND g.key=${target}
+    ON CONFLICT(battle,voter) DO NOTHING`).bind(match,voter,...params):
+  db.prepare(`DELETE FROM yrg26_votes WHERE battle=? AND voter=? AND game=${target}
+    AND (SELECT admitted_ms FROM yrg26_clock WHERE singleton=1)>0`).bind(match,voter,...params));
+ statements.push(db.prepare("SELECT admitted_ms FROM yrg26_clock WHERE singleton=1").bind());
+ const result=await db.batch<{admitted_ms:number}>(statements);
+ const admitted=result.at(-1)!.results[0].admitted_ms;
+ const changed=!!result.at(-2)!.meta.changes;
+ const next=await (await snapshot(req,db,env)).view();
+ const conflict=(error:string)=>response({...next,changed:false,error},409);
+ if(!admitted)return conflict("Voting for that matchup has closed.");
+ if(next.event.match!==match)return response({...next,changed,key:game});
+ const pick=next.games.find(g=>g.key===game||!!app&&g.steamId===app);
+ const active=next.games.find(g=>g.mine);
+ if(adding&&active&&active.key!==pick?.key)return conflict("Undo your current vote before picking another game.");
+ if(adding&&!pick)return conflict("Too many new games. Try again in a few minutes.");
+ return response({...next,key:pick?.key??game,changed});
+}

@@ -275,3 +275,23 @@ dialog p.error{color:#ff6369}
  .identity .divider{margin:0 7px 0 4px}
 }
 @media(max-width:370px){.identity .logo{width:42px}.nav-actions .share{width:29px}.nav-actions .signin{gap:4px;padding:0 6px}.identity h1{font-size:.8rem}}
+
+/* The two opponents keep equal space even when the score changes. */
+.board.duel{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.duel .contender{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:1fr auto auto;align-items:end;gap:8px;min-height:clamp(265px,27vw,345px);padding:18px;border:1px solid #414147;border-radius:6px;background:#121215}
+.duel .contender.voted{border-color:#47df87}
+.duel .contender .cover,.duel .contender::after{position:absolute;inset:0;z-index:-2;height:auto;grid-area:auto;border-radius:0}
+.duel .contender::after{content:"";z-index:-1;background:linear-gradient(0deg,#060609fa 0%,#08080ad1 28%,#08080971 55%,transparent 90%);pointer-events:none}
+.duel .contender .position{position:absolute;left:0;top:0;grid-area:auto;padding:7px 12px;background:#0c0c0de8;color:white;font:800 .87rem Geist,sans-serif}
+.duel .contender .game-title{grid-column:1/-1;grid-row:2;margin-top:45px}
+.duel .contender h3{font-size:clamp(1.3rem,2.2vw,1.75rem);text-shadow:0 1px 6px #0008}
+.duel .contender .score{grid-column:1;grid-row:3;align-self:center;color:#d7d7dc}
+.duel .contender .vote{grid-column:2;grid-row:3}
+.duel+footer{padding:16px 0 0}
+@media(max-width:720px){
+ .board.duel{grid-template-columns:minmax(0,1fr);gap:12px}
+ .duel .contender{min-height:190px;padding:12px 14px;gap:6px}
+ .duel .contender .game-title{margin-top:34px}
+ .duel .contender h3{font-size:1.22rem}
+ .duel .contender .score{font-size:.93rem}
+}

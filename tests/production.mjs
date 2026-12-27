@@ -8,12 +8,20 @@ import {join} from "node:path";
 import {installTwitch,origin} from "./twitch-fixture.mjs";
 import {createFixture} from "./netlify-fixture.mjs";
 import {applySchema} from "../scripts/schema.mjs";
+import {applyTournament} from "../scripts/tournament.mjs";
 import {connect} from "../db/libsql.mjs";
 
 const dir=join(import.meta.dirname,"..");
 assert(existsSync(join(dir,".next/BUILD_ID")),"Build with npm run build first");
+const tournament=process.argv.includes("--tournament");
+// A late launch on Dec 26 at 8:07 PM Eastern leaves 173 minutes for battles.
+const openAt=Date.parse("2026-12-26T20:07:00-05:00");
+const startAt=openAt+3600000;
+const deadline=Date.parse("2026-12-27T05:00:00Z");
+let eventClock=openAt-1;
 Object.assign(process.env,{
  NODE_ENV:"production",NEXT_TELEMETRY_DISABLED:"1",PUBLIC_ORIGIN:origin,
+ YRG_TOURNAMENT:tournament?"2026-12-26":"",
  TURSO_DATABASE_URL:"libsql://poll-test.turso.io",TURSO_AUTH_TOKEN:"fake-test-token"
 });
 const fixture=createFixture(":memory:");
@@ -26,6 +34,11 @@ globalThis.fetch=async function(input,init){
  return fakeProvider(dest);
 };
 await applySchema(connect(process.env,fixture.fetch));
+if(tournament){
+ // Change only the fixture's SQL clock. OAuth and the Next server keep real time.
+ fixture.db.function("unixepoch",{varargs:true},()=>eventClock/1000);
+ await applyTournament(connect(process.env,fixture.fetch));
+}
 let server,app;
 const stats={routes:5,staticFiles:0,requests:0,logins:0};
 const cookiePairs=[];
@@ -55,6 +68,105 @@ const wire={
   });
  }
 };
+async function checkTournament(guest,alice,other,bob){
+ const path="/api/poll";
+ const cast=(who,match,game,action="add")=>who.post(path,{action,match,name:game.name,key:game.key,steamId:game.steamId});
+ async function refresh(previous,match){
+  const res=await guest.get(path,{"x-yrg-revision":previous.revision});
+  assert.equal(res.status,200,"New match must invalidate a browser's old revision");
+  const current=await res.json();
+  assert.equal(current.serverNow,eventClock);
+  assert.equal(current.event.match,match);
+  assert.notEqual(current.revision,previous.revision);
+  const quiet=await guest.get(path,{"x-yrg-revision":current.revision});
+  assert.equal(quiet.status,204);
+  assert.equal(quiet.headers.get("x-yrg-time"),String(eventClock));
+  return current;
+ }
+ const standby=await guest.poll();
+ assert.equal(standby.event.phase,"standby");
+ assert.equal(standby.event.match,-2);
+ assert.equal((await cast(alice,0,{name:"Outer Wilds"})).status,409);
+ fixture.db.prepare("INSERT INTO yrg26_schedule(singleton,opens_ms) VALUES(1,?)").run(openAt);
+ const pre=await refresh(standby,-1);
+ assert.equal(pre.event.phase,"before");
+ assert.equal(pre.event.ends,openAt);
+ assert.equal(pre.event.opens,openAt);
+ assert.equal((await cast(alice,0,{name:"Outer Wilds"})).status,409);
+ eventClock=openAt;
+ const opening=await refresh(pre,0);
+ assert.equal(opening.event.phase,"open");
+ assert.equal(opening.event.opens,openAt);
+ assert.equal(opening.event.ends,startAt);
+ assert.equal(opening.event.ends-opening.event.opens,3600000);
+ assert.equal(opening.games.length,0);
+ const entries=JSON.parse(readFileSync(join(dir,"poll/steam.json"),"utf8")).slice(0,16);
+ for(const [i,[steamId,name]] of entries.entries()){
+  const owner=i===0?alice:i===1?bob:await mock.login(wire,99700+i);
+  const res=await cast(owner,0,{steamId,name});
+  assert.equal(res.status,200,name);
+  assert.equal((await res.json()).games.length,i+1);
+  eventClock+=1000;
+ }
+ eventClock=startAt-1;
+ let prior=await guest.poll();
+ assert.equal(prior.event.phase,"open");
+ assert.equal(prior.event.ends,startAt);
+ assert.equal(prior.games.length,16);
+ const seeds=prior.games.map(g=>g.key);
+ const schedule=prior.event.battles.map(({id,start,end})=>({id,start,end}));
+ assert.equal(schedule.length,15);
+ assert.equal(new Set(schedule.map(b=>b.start)).size,15);
+ let weight=0;
+ for(let id=1;id<=15;id++){
+  eventClock=prior.event.ends;
+  const round=await refresh(prior,id);
+  const battle=round.event.battles[id-1];
+  assert.equal(round.event.phase,"battle");
+  assert.equal(battle.id,id);
+  assert.equal(battle.start,eventClock);
+  assert.deepEqual(schedule[id-1],{id,start:battle.start,end:battle.end});
+  assert(battle.end>battle.start);
+  const share=id<=12?15:id<=14?20:35;
+  weight+=share;
+  assert(Math.abs(battle.end-battle.start-(deadline-startAt)*share/255)<=1000);
+  assert(Math.abs(battle.end-(startAt+(deadline-startAt)*weight/255))<=1000);
+  assert.equal(round.event.ends,battle.end);
+  assert.deepEqual(round.event.seeds.map(s=>s.key),seeds);
+  assert.deepEqual(round.games.map(g=>g.key),[battle.left.key,battle.right.key]);
+  assert(round.games.every(g=>g.score===0&&g.avatars.length===0));
+  assert.equal((await cast(alice,id-1,battle.left)).status,409);
+  if(id===1||id===15){
+   assert.equal((await cast(alice,id,{name:"Not in this matchup"})).status,409);
+   assert.equal((await cast(alice,id,battle.left)).status,200);
+   assert.equal((await cast(other,id,battle.right)).status,409);
+   assert.equal((await cast(other,id,battle.left,"remove")).status,200);
+  }
+  eventClock=battle.end-1;
+  assert.equal((await cast(alice,id,battle.right)).status,200);
+  prior=await guest.poll();
+  assert.equal(prior.serverNow,eventClock);
+  assert.equal(prior.event.match,id);
+  assert.equal(prior.event.ends,battle.end);
+  assert.deepEqual(prior.games[1].avatars,[alice.profile.avatar]);
+  assert.equal(prior.event.battles[id-1].winner,null);
+ }
+ assert.equal(prior.event.ends,deadline);
+ eventClock=deadline;
+ const final=await refresh(prior,16);
+ assert.equal(final.event.phase,"finished");
+ assert.equal(final.event.champion.key,prior.games[1].key);
+ assert.equal((await cast(other,15,prior.games[1],"remove")).status,409);
+ assert.equal((await cast(bob,15,prior.games[0])).status,409);
+ assert.deepEqual((await guest.poll()).event,final.event);
+ assert.equal((await alice.post("/api/auth/logout")).status,200);
+ assert.equal((await alice.poll()).user,null);
+ assert.equal(mock.issues.length,0);
+ assert.equal(mock.calls.unexpected,0);
+ Object.assign(stats,{logins:mock.calls.token,tournament:true,standby:true,qualifiers:16,battles:15,
+  openedAt:new Date(openAt).toISOString(),openMinutes:(startAt-openAt)/60000,battleMinutes:(deadline-startAt)/60000,
+  closedAt:new Date(deadline).toISOString(),champion:final.event.champion.name});
+}
 try{
  const next=(await import("next")).default;
  app=next({dev:false,dir,hostname:"localhost",port:4788});
@@ -87,7 +199,12 @@ try{
  assert.equal(poll.status,200);
  assert.match(poll.headers.get("cache-control"),/no-store/);
  assert.match(poll.headers.get("netlify-cdn-cache-control"),/no-store/);
- assert.deepEqual((await poll.json()).games,[]);
+ const first=await poll.json();
+ assert.deepEqual(first.games,[]);
+ if(tournament){
+  assert.equal(first.event.phase,"standby");
+  assert.equal(first.event.match,-2);
+ }
  for(const path of ["/api/auth/twitch","/api/auth/twitch/callback"]){
   const head=await guest.request(path,{method:"HEAD"});
   assert.equal(head.status,405);assert(!head.headers.has("set-cookie"));
@@ -100,6 +217,9 @@ try{
  assert.equal(cookiePairs[1].length,2,"Callback must clear login cookie and set session separately");
  const other=await mock.login(wire,99001);
  const bob=await mock.login(wire,99002);
+ if(tournament){
+  await checkTournament(guest,alice,other,bob);
+ }else{
  const cast=(who,name,action="add")=>who.post("/api/poll",{action,name});
  assert.equal((await cast(alice,"Outer Wilds")).status,200);
  assert.equal((await cast(other,"Balatro")).status,409);
@@ -190,6 +310,7 @@ try{
   const fixed=n=>Number(n.toFixed(2));
   stats.load={...reads,timed:times.length,concurrency:8,ms:fixed(ms),requestsPerSecond:fixed(times.length*1000/ms),
    medianMs:fixed(times[499]),p95ms:fixed(times[949]),p99ms:fixed(times[989]),errors:0};
+ }
  }
  console.log(JSON.stringify({passed:true,...stats,remoteRequests:0},null,2));
 }finally{

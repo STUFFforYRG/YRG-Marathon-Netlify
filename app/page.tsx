@@ -7,6 +7,8 @@ import { type Choice, type Standing, clean, compact, keyOf, library, match, sour
 import {syncCatalog,retrySync,type SyncInfo} from "../poll/sync";
 import {emptyBoard as initialBoard} from "../poll/catalog";
 import { asset, lookup, ballot, logout, type Viewer, type PollState } from "../poll/client";
+import {EventHeading,EventSchedule} from "./Tournament";
+import type {EventState} from "../poll/tournament";
 const fmt=new Intl.NumberFormat("en-US");
 const count=(n:number)=>fmt.format(n)+(n===1?" vote":" votes");
 type Panel="suggest"|"share"|"login"|null;
@@ -32,12 +34,12 @@ function VoterStrip({avatars}:{avatars?:string[]}){
    </div>
  </div>
 }
-function GameCard({game,rank,vote,busy,locked,signedIn}:{game:Standing;rank:number;vote:(button:HTMLButtonElement)=>void;busy:boolean;locked:boolean;signedIn:boolean}){
- const top=rank<=3;
+function GameCard({game,rank,vote,busy,locked,signedIn,seed}:{game:Standing;rank:number;seed?:number;vote:(button:HTMLButtonElement)=>void;busy:boolean;locked:boolean;signedIn:boolean}){
+ const top=!!seed||rank<=3;
  const action=game.mine?"Voted. Undo vote for ": "Vote for ";
  const hint=locked?"Undo your current vote first.":!signedIn?"Sign in with Twitch to vote.":game.mine?"Undo vote":"Vote";
- return <li className={["entry",top?"leader":"runner",game.mine?"voted":""].join(" ")} data-game={game.key} data-rank={rank} aria-label={"Rank "+rank+" · "+game.name} value={rank}>
-  <div className="position"><span>{rank}</span></div>
+ return <li className={["entry",seed?"contender":top?"leader":"runner",game.mine?"voted":""].join(" ")} data-game={game.key} data-rank={rank} aria-label={(seed?"Seed "+seed:"Rank "+rank)+" · "+game.name} value={rank}>
+  <div className="position"><span>{seed?"Seed #"+seed:rank}</span></div>
   <div className="cover"><Picture key={game.art+top} item={game} small={!top}/></div>
   <div className="game-title"><h3 title={game.name}>{game.name}</h3><VoterStrip avatars={game.avatars}/></div>
   <div className="score"><strong key={game.score}>{fmt.format(game.score)}</strong> {game.score===1?"vote":"votes"}</div>
@@ -141,8 +143,24 @@ export default function Marathon(){
  const latest=useRef(games);
  const [user,setUser]=useState<Viewer|null>(null),[configured,setConfigured]=useState(false);
  const signOutFocus=useRef(false);
+ const [event,setEvent]=useState<EventState|undefined>(undefined);
+ const [now,setNow]=useState(0);
+ const clock=useRef({time:0,at:0});
+ const eventRef=useRef<EventState|undefined>(undefined);
+ const syncedNow=useCallback(()=>clock.current.time+Math.max(0,performance.now()-clock.current.at),[]);
  const apply=useCallback((data:PollState)=>{
   setUser(current=>current?.avatar===data.user?.avatar&&current?.name===data.user?.name?current:data.user);
+  if(data.event&&data.serverNow){
+   clock.current={time:data.serverNow,at:performance.now()};
+   setNow(data.serverNow);
+  }
+  if(eventRef.current?.match!==data.event?.match){
+   setFilter("");setToast(null);setError("");
+   if(panel.current?.open)panel.current.close();
+   setModal(null);
+  }
+  eventRef.current=data.event;
+  setEvent(data.event);
   setConfigured(data.configured);
   setState("on");
   if(JSON.stringify(latest.current)!==JSON.stringify(data.games)){
@@ -173,6 +191,17 @@ export default function Marathon(){
   window.addEventListener("online",refresh);document.addEventListener("visibilitychange",refresh);
   return ()=>{clearInterval(timer);window.removeEventListener("online",refresh);document.removeEventListener("visibilitychange",refresh)}
  },[refresh]);
+ useEffect(()=>{
+  if(!event||event.phase==="finished")return;
+  // The server determines the window. This clock only paints the countdown.
+  const tick=()=>setNow(prior=>{
+   const actual=syncedNow();
+   return Math.ceil((event.ends-actual)/1000)===Math.ceil((event.ends-prior)/1000)?prior:actual;
+  });
+  const interval=window.setInterval(tick,250);
+  const boundary=window.setTimeout(()=>{tick();void refresh()},Math.max(100,event.ends-syncedNow()+20));
+  return ()=>{clearInterval(interval);clearTimeout(boundary)}
+ },[event?.ends,event?.phase,refresh,syncedNow]);
  useEffect(()=>{if(toast){const t=window.setTimeout(()=>setToast(null),3700);return()=>clearTimeout(t)}},[toast]);
  const opener=useRef<HTMLElement|null>(null),search=useRef<HTMLInputElement>(null);
  const generation=useRef(0);
@@ -271,14 +300,18 @@ export default function Marathon(){
   openPanel("login",from||search.current!)
  }
  async function cast(choice:Choice,remove=false,suggest=false,from?:HTMLElement){
+  if(event&&(event.phase==="standby"||event.phase==="before"||event.phase==="finished"||event.ends<=syncedNow()||state!=="on")){
+   void refresh();return
+  }
   if(!user){requireLogin(from);return}
   if(locking.current)return;
   locking.current=true;epoch.current++;setBusy(true);setError("");
   const started=generation.current;
   const existing=latest.current.find(g=>g.key===choice.key);
   try{
-   const result=await ballot(choice,remove);
+   const result=await ballot(choice,remove,event?.match);
    apply(result);
+   if(result.event?.match!==event?.match)return;
    if(result.error){
     if(!result.user&&started===generation.current)requireLogin(from);
     else if(suggest&&started===generation.current&&panel.current?.open)setError(result.error);
@@ -302,11 +335,16 @@ export default function Marathon(){
  }
  const suggestions=useMemo(()=>filter.trim()?catalogSearch(filter,4).filter(g=>!games.some(x=>x.key===g.key)).slice(0,3):[],[filter,games]);
  const mine=games.find(g=>g.mine);
+ const inBattle=event?.phase==="battle";
+ const expired=!!event&&now>=event.ends;
+ const canBrowse=!event||event.phase==="open";
+ const lockedWindow=!!event&&(expired||state!=="on");
+ const showBoard=canBrowse||inBattle;
  const heading=modal==="suggest"?"Suggest a game":modal==="login"?"Sign in to vote":"Share poll";
  const total=games.reduce((sum,game)=>sum+game.score,0);
  const showJump=!filter.trim()&&games.length>20;
  // Rank the full response before filtering. Suggestion limits never apply to the board.
- const visible=games.map((game,i)=>({game,rank:i+1})).filter(({game})=>!filter.trim()||match(game,filter));
+ const visible=games.map((game,i)=>({game,rank:i+1})).filter(({game})=>inBattle||!filter.trim()||match(game,filter));
  return <>
   <header className="top"><div className="wrap nav">
    <div className="identity"><div className="logo"><img src={asset("/yrg.png")} alt=""/></div><span className="divider"/><h1>YRG <em>Marathon</em></h1></div>
@@ -321,10 +359,11 @@ export default function Marathon(){
    </div>
   </div></header>
   <main className="wrap">
-   <div className="actions">
+   {event&&<EventHeading event={event} now={now} offline={state==="down"}/>}
+   {canBrowse&&<div className="actions">
     <div className="board-label">
      <div className="heading">
-      <span role="status" className={"status "+state}><i aria-hidden="true"/>{state==="on"?"Live":state==="down"?"Reconnecting":"Connecting"}</span>
+      <span role="status" className={"status "+state}><i aria-hidden="true"/>{state==="on"?(expired?"Updating":"Live"):state==="down"?"Reconnecting":"Connecting"}</span>
       <h2>Leaderboard</h2>
      </div>
      <div className="board-intro"><p>Chat, pick Rage’s next marathon.</p>
@@ -332,15 +371,16 @@ export default function Marathon(){
      </div>
     </div>
     <div className="tools">
-     <div className="filter"><Search size={19}/><input ref={search} type="search" placeholder="Search games" aria-label="Search games" value={filter} onKeyDown={e=>{if(e.key==="Enter"&&filter.trim()&&!e.nativeEvent.isComposing){e.preventDefault();openPanel("suggest",e.currentTarget)}}} onChange={e=>setFilter(e.target.value)}/>{filter&&<button type="button" aria-label="Clear search" onClick={clearSearch}><X size={17}/></button>}</div>
+     <div className="filter"><Search size={19}/><input disabled={lockedWindow} ref={search} type="search" placeholder="Search games" aria-label="Search games" value={filter} onKeyDown={e=>{if(e.key==="Enter"&&filter.trim()&&!e.nativeEvent.isComposing){e.preventDefault();openPanel("suggest",e.currentTarget)}}} onChange={e=>setFilter(e.target.value)}/>{filter&&<button type="button" aria-label="Clear search" onClick={clearSearch}><X size={17}/></button>}</div>
      <div className="suggest-action">
       <p id="suggest-hint">If you don't like any games on this list, suggest another one by clicking this</p>
-      <button className="primary suggest" type="button" aria-describedby="suggest-hint" onClick={e=>openPanel("suggest",e.currentTarget)}>or suggest a new game</button>
+      <button className="primary suggest" disabled={lockedWindow} type="button" aria-describedby="suggest-hint" onClick={e=>openPanel("suggest",e.currentTarget)}>or suggest a new game</button>
      </div>
     </div>
-   </div>
+   </div>}
+   {showBoard&&<>
    {mine&&<div className="my-choice"><span>Your vote</span><strong>{mine.name}</strong>
-    <button className="undo-vote" type="button" aria-disabled={busy} onClick={()=>cast(mine,true)}>Undo</button>
+    <button className="undo-vote" type="button" aria-disabled={busy||lockedWindow} onClick={()=>cast(mine,true)}>Undo</button>
     <span id="vote-limit">Undo to pick another game.</span></div>}
    {!games.length&&!filter.trim()&&<section className="empty-board" aria-live="polite">
     {state==="on"?<>
@@ -348,17 +388,20 @@ export default function Marathon(){
      <h3>No games yet</h3><p>The first suggestion goes straight to #1.</p>
     </>:<p>{state==="down"?"Trying to reconnect to the poll…":"Loading standings…"}</p>}
    </section>}
-   <ol className={"board"+(filter.trim()?" filtered":"")} ref={container} aria-label="Game standings" data-count={games.length} style={{"--rank-digits":String(games.length).length} as CSSProperties}>
-    {visible.map(({game,rank})=><GameCard key={game.key} rank={rank} game={game} busy={busy}
+   <ol key={event?.match??"regular"} className={"board"+(inBattle?" duel":filter.trim()?" filtered":"")} ref={container} aria-label={inBattle?"Current battle":"Game standings"} data-count={games.length} style={{"--rank-digits":String(games.length).length} as CSSProperties}>
+    {visible.map(({game,rank})=><GameCard key={game.key} rank={rank} game={game} busy={busy||lockedWindow}
+      seed={inBattle?event?.seeds.find(item=>item.key===game.key)?.seed:undefined}
       signedIn={!!user} locked={!!mine&&!game.mine}
       vote={button=>mine&&!game.mine
        ?setToast({message:"Undo your current vote first.",item:mine})
        :cast(game,game.mine,false,button)}/>)}
    </ol>
-   {!!filter.trim()&&(!visible.length||suggestions.length>0)&&<section className="also"><div className="also-header"><h3>{visible.length?"More games":"Suggest a game"}</h3><button type="button" onClick={e=>openPanel("suggest",e.currentTarget)}>Search full catalog</button></div>
+   {canBrowse&&!!filter.trim()&&(!visible.length||suggestions.length>0)&&<section className="also"><div className="also-header"><h3>{visible.length?"More games":"Suggest a game"}</h3><button type="button" onClick={e=>openPanel("suggest",e.currentTarget)}>Search full catalog</button></div>
    {suggestions.map(g=><button className="match" key={g.key} disabled={busy} onClick={e=>cast(g,false,true,e.currentTarget)}><div className="mini"><Picture item={g} small/></div><div><strong>{g.name}</strong><span>{g.steamId?"Steam · "+g.steamId:"New suggestion"}</span></div><b><Plus size={17}/>Add</b></button>)}
    {!suggestions.length&&<p>No game on the board matches that search.</p>}</section>}
    <footer><span>{fmt.format(games.length)} {games.length===1?"game":"games"}</span><i/> <span>{count(total)}</span>{showJump&&<button type="button" className="jump" onClick={backToTop}>Back to top<ChevronUp size={15}/></button>}{filter&&<button type="button" onClick={clearSearch}>Clear search</button>}</footer>
+   </>}
+   {event&&<EventSchedule event={event} now={now}/>}
   </main>
   {!!toast&&<div role="status" className="toast">{toast.item&&<div className="mini"><Picture key={toast.item.key} item={toast.item} small/></div>}<div>{toast.message}{toast.item&&<strong>{toast.item.name}</strong>}</div><button type="button" aria-label="Dismiss" onClick={()=>setToast(null)}><X size={17}/></button></div>}
   <dialog ref={panel} aria-labelledby="dialog-title" onKeyDown={handleDialogKey}
@@ -373,7 +416,7 @@ export default function Marathon(){
     <div className="inner">
      {modal==="suggest"?<Suggest initial={filter} games={games} submit={game=>cast(game,false,true)} busy={busy} error={error}/>:
        modal==="login"?<>
-        {configured?<><p>One vote per Twitch account. Your avatar shows up under your pick until you undo your vote.</p>
+        {configured?<><p>One vote per Twitch account on the current ballot. Your avatar appears under your pick. Undo to change it before voting closes.</p>
          <a className="twitch-link" href="/api/auth/twitch">Continue with Twitch</a></>:
          <p>{state==="starting"?"Checking sign-in…":state==="down"?"Waiting for the poll to reconnect…":"Twitch sign-in hasn’t been set up yet. You can still browse the games."}</p>}
        </>:<Share/>}

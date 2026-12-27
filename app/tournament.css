@@ -1,0 +1,95 @@
+/* Match times and scores stay aligned as the server advances the bracket. */
+.yrg-clock,.yrg-win,.yrg-schedule{scroll-margin-top:18px}
+.yrg-clock,.yrg-win,.yrg-schedule-title{display:flex;align-items:center;justify-content:space-between;gap:18px}
+.yrg-clock{padding:21px 0 18px;border-bottom:1px solid var(--line);margin-bottom:22px}
+.yrg-clock.in-battle{padding:30px 0 0;border:0}
+.yrg-clock h2,.yrg-schedule h2{font-size:1.32rem;line-height:1.16;letter-spacing:-.035em;font-weight:770;text-wrap:balance}
+.yrg-eyebrow{display:flex;align-items:center;gap:8px;font-size:.8rem;font-weight:790;letter-spacing:.09em;text-transform:uppercase;color:#ff585e}
+.yrg-led{height:8px;width:8px;background:var(--red);border-radius:50%;box-shadow:0 0 10px #f3242d8c}
+.yrg-clock.in-battle h2,.yrg-schedule h2{
+ font:900 clamp(2rem,3.5vw,2.85rem)/1.05 var(--display);
+ transform:skew(-8deg);transform-origin:left center;text-transform:uppercase;letter-spacing:-.025em;margin:6px 0
+}
+.yrg-instructions,.yrg-schedule-title p{font-size:.91rem;margin-top:4px}
+.yrg-clock a,.yrg-schedule-title a{
+ display:inline-flex;align-items:center;gap:.25em;white-space:nowrap;color:#f4f4f7;
+ font-weight:580;font-size:.87rem;text-underline-offset:4px;text-decoration-color:#66666e
+}
+.yrg-clock a{margin-left:5px}
+.yrg-clock a:hover,.yrg-schedule-title a:hover{color:#ff646a;text-decoration-color:currentColor}
+.yrg-clock a:focus-visible,.yrg-schedule-title a:focus-visible{outline:2px solid white;outline-offset:4px}
+.yrg-remaining{display:grid;text-align:right;justify-items:end;flex:none;color:#bcbcc4;font-size:.86rem;gap:3px}
+.yrg-time,.yrg-slot,.yrg-number,.yrg-match-status,.yrg-side strong{font-variant-numeric:tabular-nums}
+.yrg-time{color:#fff;font-weight:790;line-height:1;white-space:nowrap}
+.yrg-remaining .yrg-time{font-size:clamp(2.15rem,3.4vw,2.75rem);letter-spacing:-.045em}
+.in-battle .yrg-remaining .yrg-time{font-size:clamp(2.5rem,5vw,4rem)}
+.yrg-time[data-urgent=true]{color:#ff5f65}
+.yrg-win{margin:30px 0;justify-content:flex-start;gap:clamp(15px,3vw,34px)}
+.yrg-win .yrg-eyebrow{color:#ffcd68}
+.yrg-win h2{font-size:clamp(1.95rem,4vw,3rem);line-height:1.09;letter-spacing:-.04em;margin:8px 0;overflow-wrap:anywhere}
+.yrg-win-art{width:min(37%,385px);aspect-ratio:16/9;object-fit:cover;border-radius:6px}
+.yrg-schedule{margin:36px 0 24px}
+.yrg-schedule h2{font-size:clamp(1.6rem,2.55vw,2.15rem);margin:0}
+.yrg-schedule .yrg-tie-rule{font-size:.86rem;margin-top:4px}
+.yrg-round{margin-top:23px}
+.yrg-round h3{font-size:.84rem;color:#e0e0e6;line-height:1.3;text-transform:uppercase;letter-spacing:.085em;margin:0 0 8px}
+.yrg-round ol{list-style:none;border-top:1px solid var(--line)}
+.yrg-match{
+ display:grid;grid-template-columns:2em 12.75em minmax(0,1fr) 5.3em;gap:12px;align-items:center;
+ min-height:45px;padding:10px 10px 10px 8px;border-bottom:1px solid var(--line);
+ color:#e9e9ef;font-size:.9rem;line-height:1.35
+}
+.yrg-number{color:#92929e;font-weight:680;font-size:.88em}
+.yrg-slot{font-size:.93em;white-space:nowrap;color:#cccbd2}
+.yrg-pair{display:grid;grid-template-columns:minmax(0,1fr) 2.7em minmax(0,1fr);align-items:center;min-width:0}
+.yrg-side{min-width:0;display:flex;align-items:center;gap:6px;font-weight:650}
+.yrg-team{overflow-wrap:anywhere}
+.yrg-side:first-child{justify-content:flex-end;text-align:right}
+.yrg-side small,.yrg-versus{flex:none;color:#9999a6;font-size:.82em;font-weight:520}
+.yrg-side strong{font-size:1.02em;color:#fafafa;margin-left:3px}
+.yrg-versus{text-align:center}
+.yrg-side.placeholder{color:#babac4;font-weight:510}
+.yrg-side.won,.yrg-side.won strong{color:#70e9a4}
+.yrg-match-status{text-align:right;white-space:nowrap;color:#acacb7;font-size:.86em;font-weight:570}
+.yrg-match.done .yrg-side:not(.won){color:#ababba}
+.yrg-match.current{background:#241316;box-shadow:inset 3px 0 var(--red)}
+.yrg-match.current .yrg-number,.yrg-match.current .yrg-match-status{color:#ff686e}
+.yrg-match-status .yrg-time{font-size:1.2em}
+@media(max-width:870px){
+ .yrg-match{grid-template-columns:1.8em minmax(0,1fr) auto;gap:7px 8px;padding:10px}
+ .yrg-pair{grid-column:1/-1;grid-row:2}
+ .yrg-match-status{grid-column:3;grid-row:1}
+ .yrg-slot{font-size:.91em}
+}
+@media(max-width:620px){
+ .yrg-clock{gap:10px;padding:16px 0;margin-bottom:16px}
+ .yrg-clock.in-battle{padding:22px 0 0}
+ .yrg-clock h2{font-size:1.05rem}
+ .yrg-clock.in-battle h2{font-size:clamp(1.32rem,6.3vw,2rem)}
+ .yrg-eyebrow{font-size:.7rem;letter-spacing:.06em}
+ .yrg-remaining{font-size:.73rem;max-width:38%}
+ .yrg-remaining .yrg-time{font-size:clamp(1.52rem,6.9vw,2.1rem)}
+ .in-battle .yrg-remaining .yrg-time{font-size:clamp(1.88rem,8vw,2.55rem)}
+ .yrg-instructions,.yrg-schedule-title p,.yrg-schedule .yrg-tie-rule{font-size:.81rem;line-height:1.45}
+ .yrg-clock a,.yrg-schedule-title a{margin:0;font-size:.8rem;min-height:28px}
+ .yrg-schedule{margin-top:26px}
+ .yrg-schedule-title{position:relative;display:block}
+ .yrg-schedule-title h2{padding-right:7rem;font-size:1.45rem}
+ .yrg-schedule-title a{position:absolute;right:0;top:0}
+ .yrg-win{align-items:flex-start;flex-direction:column;margin:18px 0}
+ .yrg-win-art{width:100%}
+ .yrg-win h2{font-size:1.8rem}
+ .yrg-match{padding:9px 5px;font-size:.84rem;gap:6px}
+ .yrg-match.current{padding-left:9px}
+ .yrg-slot{font-size:.87em}
+ .yrg-round{margin-top:18px}
+ .yrg-pair{grid-template-columns:minmax(0,1fr) 1.8em minmax(0,1fr)}
+ .yrg-side{gap:4px}
+ .yrg-side strong{margin-left:0}
+}
+@media(max-width:500px){
+ .yrg-match:has(.yrg-side:not(.placeholder)) .yrg-pair{grid-template-columns:minmax(0,1fr);gap:3px}
+ .yrg-match:has(.yrg-side:not(.placeholder)) .yrg-versus{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ .yrg-match:has(.yrg-side:not(.placeholder)) .yrg-side{justify-content:flex-start;text-align:left}
+ .yrg-side strong{margin-left:auto}
+}

@@ -1,3 +1,4 @@
+import {scheduledPoll} from "./scheduled-server";
 import type {Database} from "../db/libsql.mjs";
 import {configFor,fromSite,sessionSnapshot,type TwitchEnv} from "./auth";
 import { type Choice, type Standing, compact, clean, header, known, order, catalogSearch, mergeResults, steamNumber, enrich } from "./catalog";
@@ -107,7 +108,13 @@ function board(rows:Entry[]):Standing[] {
    score:avatars.length,mine:!!row.mine,added:row.added,avatars})
  }).sort(order)
 }
-export async function poll(request:Request,db:Database,env:TwitchEnv) {
+function nomination(title:string,id:number|null,art?:string){
+ const choice=known(title,id);
+ return {key:choice?.key||compact(title),name:choice?.name||title,steamId:choice?.steamId||id,
+  art:choice?.art.startsWith("/")?choice.art:(id?steamArt(art,id):choice?.art||wikiImage(art))};
+}
+export async function poll(request:Request,db:Database,env:TwitchEnv & {YRG_TOURNAMENT?:string}) {
+ if(env.YRG_TOURNAMENT)return scheduledPoll(request,db,env,nomination);
  const configured=!!configFor(request,env);
  const {account,revision}=await sessionSnapshot(request,db,env);
  const user=account?{name:account.name,avatar:account.avatar}:null;
@@ -123,16 +130,14 @@ export async function poll(request:Request,db:Database,env:TwitchEnv) {
  if(request.method!=="POST" || !request.headers.get("content-type")?.startsWith("application/json"))return reply({error:"Invalid request."},400);
  if(Number(request.headers.get("content-length")||0)>4096)return reply({error:"Title too long."},413);
  const input=await request.json().catch(()=>null) as {name?:string;art?:string;steamId?:number;action?:string}|null;
+ if(input&&Object.prototype.hasOwnProperty.call(input,"match"))return reply({error:"Refresh to see the current poll."},400);
  if(!input||typeof input.name!=="string"||!["add","remove"].includes(input.action||""))return reply({error:"Choose a game first."},400);
  const title=clean(input.name);
  if(!compact(title)||title.length>96||/(https?:|www\.|[<>])/i.test(title))return reply({error:"Enter a game title, up to 96 characters."},400);
  const id=Number.isSafeInteger(input.steamId)&&input.steamId!>0&&input.steamId!<100000000?input.steamId!:null;
- const choice=known(title,id);
- const game=choice?.key||compact(title), name=choice?.name||title;
- const artwork=choice?.art.startsWith("/")?choice.art:(id?steamArt(input.art,id):choice?.art||wikiImage(input.art));
+ const {key:game,name,art:artwork,steamId:app}=nomination(title,id,input.art);
  const now=Date.now();
  // Derive the target inside the transaction so simultaneous aliases cannot split a Steam app.
- const app=choice?.steamId||id;
  const target=app?"COALESCE((SELECT key FROM games WHERE steam_id=? LIMIT 1),?)":"?";
  const params=app?[app,game]:[game];
  // One conditional SQL batch holds the write lock through the final read. Guard the nomination

@@ -1,16 +1,21 @@
+import type {EventState} from "./tournament";
 import type {Choice,Standing} from "./catalog";
 
 export type Viewer={name:string;avatar:string};
-export type PollState={user:Viewer|null;configured:boolean;games:Standing[];changed?:boolean;key?:string;error?:string};
+export type PollState={event?:EventState;serverNow?:number;user:Viewer|null;configured:boolean;games:Standing[];changed?:boolean;key?:string;error?:string};
 export const asset=(src:string)=>src;
 let previous:(PollState&{revision?:string})|undefined;
-export async function ballot(game?:Choice,remove=false):Promise<PollState>{
+export async function ballot(game?:Choice,remove=false,match?:number):Promise<PollState>{
  if(game)previous=undefined;
  const res=await fetch("/api/poll",{method:game?"POST":"GET",credentials:"same-origin",
   headers:game?{"Content-Type":"application/json"}:previous?.revision?{"X-YRG-Revision":previous.revision}:{},
-  body:game?JSON.stringify({action:remove?"remove":"add",name:game.name,art:game.art,steamId:game.steamId}):undefined,
+  body:game?JSON.stringify({match,key:game.key,action:remove?"remove":"add",name:game.name,art:game.art,steamId:game.steamId}):undefined,
   cache:"no-store",signal:AbortSignal.timeout(10000)});
- if(res.status===204&&previous)return previous;
+ if(res.status===204&&previous){
+  const serverNow=Number(res.headers.get("X-YRG-Time"));
+  if(previous.event&&!serverNow){previous=undefined;return ballot()}
+  return previous.event?{...previous,serverNow}:previous;
+ }
  const data=await res.json() as PollState;
  if(res.status===401&&game)return {...await ballot(),error:"Sign in with Twitch to vote."};
  if(res.status===409&&Array.isArray(data.games))return data;
