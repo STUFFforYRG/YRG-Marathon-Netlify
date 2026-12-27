@@ -15,7 +15,7 @@ type Props = {control:Control;disabled:boolean;run:Run};
 type Notice={text:string;error?:boolean};
 const rounds=["Round of 16","Quarterfinals","Semifinals","Final"];
 const index=(n:number)=>n<=8?0:n<=12?1:n<=14?2:3;
-const planned=(plan:Plan,n:number)=>n===0?3600:plan.overrides[n]??plan.defaults[index(n)];
+const planned=(plan:Plan,n:number)=>n===0?0:plan.overrides[n]??plan.defaults[index(n)];
 const pad=(n:number)=>String(n).padStart(2,"0");
 function format(n:number){
  return (n>=3600?Math.floor(n/3600)+":":"")+pad(Math.floor(n/60)%60)+":"+pad(n%60);
@@ -23,7 +23,7 @@ function format(n:number){
 const parts=(n:number)=>({min:String(Math.floor(n/60)),sec:pad(n%60)});
 type Duration=ReturnType<typeof parts>;
 function seconds({min,sec}:Duration){
- if(!/^\d{1,4}$/.test(min)||!/^\d{1,2}$/.test(sec)||Number(sec)>=60)return 0;
+ if(!/^\d{0,4}$/.test(min)||!/^\d{0,2}$/.test(sec)||Number(sec)>=60)return 0;
  const total=Number(min)*60+Number(sec);
  return total<=86400?total:0;
 }
@@ -32,7 +32,7 @@ function DurationFields({label,value,onChange,disabled}:{label:string;value:Dura
  return <div className="mc-time" role="group" aria-label={label}>
   {(["min","sec"] as const).map(key=><label key={key}>
    <input type="text" inputMode="numeric" autoComplete="off" maxLength={key==="min"?4:2}
-    aria-label={label+" "+(key==="min"?"minutes":"seconds")} aria-invalid={!seconds(value)}
+    aria-label={label+" "+(key==="min"?"minutes":"seconds")} placeholder="0" aria-invalid={!!(value.min||value.sec)&&!seconds(value)}
     disabled={disabled} value={value[key]} onFocus={e=>e.currentTarget.select()}
     onChange={e=>onChange({...value,[key]:e.target.value})}/>
    <span>{key}</span>
@@ -84,7 +84,7 @@ function ActivePanel({control,run,disabled,now}:{now:number}&Props){
  const battle=id&&id>0?event.battles[id-1]:undefined;
  const remaining=Math.ceil(Math.max(event.ends-now,0)/1000);
  const [edit,toggle]=useState(false);
- const [duration,setDuration]=useState(()=>parts(running?Math.max(1,remaining):planned(plan,id??0)));
+ const [duration,setDuration]=useState(()=>!running&&id===0?{min:"",sec:""}:parts(running?Math.max(1,remaining):planned(plan,id??0)));
  const total=seconds(duration);
  const numbers=event.count+" "+(event.count===1?"game":"games")+" nominated";
  const opening=id===0;
@@ -100,7 +100,7 @@ function ActivePanel({control,run,disabled,now}:{now:number}&Props){
   </div>
   <h2>{title}</h2>
   {done?<>{event.champion?<Team game={event.champion}/>:<p>No winner.</p>}</>:<>
-    {running?<div role="timer" aria-label={label} className={"mc-count"+(remaining<=60?" urgent":"")}>{format(remaining)}</div>:
+    {running&&remaining>0?<div role="timer" aria-label={label} className={"mc-count"+(remaining<=60?" urgent":"")}>{format(remaining)}</div>:
      previous?.winner?<p><strong>{previous.winner.name}</strong> won battle {previous.id}{previous.tie?" on the original seed tiebreak":""}.</p>:null}
     {battle?.left&&battle.right&&<div className="mc-teams">
       <Team key={battle.left.key} game={battle.left} points={running?battle.votes[0]:undefined}/>
@@ -126,7 +126,8 @@ function ActivePanel({control,run,disabled,now}:{now:number}&Props){
        }}>{!running&&<Play size={15} fill="currentColor"/>}{running?"Set time left":start}</button>
        {running&&<button type="button" onClick={()=>toggle(false)} disabled={locked}>Cancel</button>}
       </div>
-      {!total?<p className="mc-error">Enter 1 second to 24 hours, with seconds from 0 to 59.</p>:
+      {opening&&!running&&!duration.min&&!duration.sec?<p>Set the duration, then press {start}. The timer starts when you do.</p>:
+       !total?<p className="mc-error">Enter 1 second to 24 hours, with seconds from 0 to 59.</p>:
        <p>{running?"This replaces the time left when the server accepts the change. Votes stay in place.":
         "At zero, voting closes. "+(id===15?"The winner is final.":"The next battle waits for an admin.")}</p>}
     </div>}
