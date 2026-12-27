@@ -57,7 +57,11 @@ export function phaseAt(now:number,opens:number|null,qualifiedAt:number|null){
 }
 export function eventAt(now:number,opens:number|null,qualifiedAt:number|null,standings:Standing[],tallies:Tallies):EventState{
  const {slots,match,closes,ends,extended}=phaseAt(now,opens,qualifiedAt);
- const seeds=[...standings].sort(order).slice(0,16).map(({key,name,art,steamId},i)=>({key,name,art,steamId,seed:i+1}));
+ const positive=standings.filter(g=>g.score>0);
+ // Preserve historical scheduled brackets that started under the old rule.
+ const frozen=qualifiedAt!==null&&now>=closes;
+ const field=frozen&&positive.length<16?[...standings]:positive;
+ const seeds=field.sort(order).slice(0,16).map(({key,name,art,steamId},i)=>({key,name,art,steamId,seed:i+1}));
  const battles:Battle[]=[];
  const started=qualifiedAt!==null&&now>=closes&&seeds.length===16;
  for(const slot of slots){
@@ -75,6 +79,6 @@ export function eventAt(now:number,opens:number|null,qualifiedAt:number|null,sta
  }
  const champion=match===16?(started?battles[14].winner:seeds[0]??null):null;
  return {phase:match===-2?"standby":match<0?"before":match===0?"open":match===16?"finished":"battle",match,
-  opens,closes,deadline:MIDNIGHT,ends,seeds,battles,champion,extended,count:standings.length,
+  opens,closes,deadline:MIDNIGHT,ends,seeds,battles,champion,extended,count:Math.max(positive.length,seeds.length),
   tieRule:"Ties go to the higher original seed."};
 }

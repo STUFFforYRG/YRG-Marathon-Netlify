@@ -62,8 +62,11 @@ async function run(count){
    assert.equal(get(".entry h3").textContent,titles[0]);
    assert.equal(get(".entry .vote").getAttribute("aria-pressed"),"true");
    await activate(get(".undo-vote")," ");
-   assert.equal(get(".entry .score strong").textContent,"0");
-   await activate(get(".entry .vote"));
+   get(".empty-board");assert(!find(".entry"));
+   await activate(get(".suggest"),"Enter");
+   await typeValue(get("dialog .searchbox input"),titles[0]);
+   await activate(get("dialog .match"));
+   assert.equal(get(".entry .score strong").textContent,"1");
    for(let i=1;i<count;i++){
     clock+=1000;
     const other=await mock.login(app.backend,88000+i);

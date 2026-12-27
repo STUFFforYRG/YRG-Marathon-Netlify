@@ -33,9 +33,14 @@ export function manualPhase(now:number,windows:Window[],legacyFinished=false){
   ballot:active?[last,current!.start,windows.length,current!.resetVersion].filter(v=>v!==undefined).join("."):""};
 }
 
-export function manualEvent(now:number,windows:Window[],standings:Standing[],tallies:Tallies,legacyFinished=false):ManualEvent{
+export function manualEvent(now:number,windows:Window[],standings:Standing[],tallies:Tallies,legacyFinished=false,keepOpeningLock=false):ManualEvent{
  const {last,active,match,finished,ends,ballot}=manualPhase(now,windows,legacyFinished);
- const seeds=[...standings].sort(order).slice(0,16).map(({key,name,art,steamId},i)=>({key,name,art,steamId,seed:i+1}));
+ // Before lock the vote is the nomination. Never reconstruct a legacy
+ // bracket from a shorter field: every original slot can be significant.
+ const positive=standings.filter(g=>g.score>0);
+ const frozen=last>0||legacyFinished||keepOpeningLock&&last===0&&!active;
+ const field=frozen&&positive.length<16?[...standings]:positive;
+ const seeds=field.sort(order).slice(0,16).map(({key,name,art,steamId},i)=>({key,name,art,steamId,seed:i+1}));
  if(last>0&&seeds.length<16)throw Error("Missing qualification data");
  const battles:Battle[]=[];
  const locked=last>0||last===0&&!active&&seeds.length===16;
@@ -56,6 +61,6 @@ export function manualEvent(now:number,windows:Window[],standings:Standing[],tal
  return {manual:true,status:finished?"finished":active?"running":"waiting",
   phase:finished?"finished":active?match===0?"open":"battle":"waiting",match,last,next,ends,ballot,
   opens:windows[0]?.start??null,closes:windows.filter(w=>w.match===0).at(-1)?.end??0,deadline:0,
-  seeds,battles,champion:finished?(last===15?battles[14].winner:seeds[0]??null):null,extended:false,count:standings.length,
+  seeds,battles,champion:finished?(last===15?battles[14].winner:seeds[0]??null):null,extended:false,count:Math.max(positive.length,seeds.length),
   tieRule:"Tied battles go to the higher original seed."};
 }

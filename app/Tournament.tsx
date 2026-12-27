@@ -48,7 +48,7 @@ function Winner({event}:{event:EventState}){
       <p className="yrg-eyebrow"><Trophy size={17} aria-hidden="true"/>{game?"Marathon winner":"Voting closed"}</p>
       <h2 id="yrg-winner">{game?.name||"No winner"}</h2>
       {event.count>=16&&game&&opponent&&result?<p>Seed #{game.seed} · Final against {opponent.name} · {result.map(n=>numbers.format(n)).join("–")}{final?.tie?" · Won on tiebreak":""}</p>:
-        <p>{game?"Fewer than 16 games qualified. The leader in open voting won.":"No games were suggested before voting closed."}</p>}
+        <p>{game?"Fewer than 16 games qualified. The leader in open voting won.":"No games had votes when voting closed."}</p>}
     </div>
   </section>
 }
@@ -68,7 +68,7 @@ function Intermission({event,offline}:{event:EventState;offline:boolean}){
        <div><WinnerArt game={upcoming.right}/><strong>{upcoming.right.name}</strong></div>
       </div>:null}
     <p className="yrg-note">{first?"Voting will open here. The top 16 games make the bracket.":id===0?
-      event.count+" of 16 games nominated. Your picks are saved while we wait for voting to reopen.":
+      event.count+" of 16 games have votes. Your picks are saved while we wait for voting to reopen.":
       (previous?.winner?previous.winner.name+" advances. ":"")+"Waiting for the next battle to start."}</p>
   </section>
 }
@@ -95,7 +95,7 @@ export function EventHeading({event,now,offline}:Props&{offline:boolean}){
   const later=current?event.battles.filter(b=>b.id>current.id&&b.round===current.round).length:0;
   const missing=Math.max(0,16-event.count);
   const instructions=current?"Pick a game to vote. One vote per battle.":event.extended?
-    "Suggest "+missing+" more "+(missing===1?"game":"games")+" to start the bracket.":"The top 16 games make the bracket.";
+    "Suggest "+missing+" more "+(missing===1?"game":"games")+" to start the bracket.":"Only games with votes count. The top 16 qualify.";
   return <section id="battle-now" className={"yrg-clock"+(current?" in-battle":"")} aria-labelledby="yrg-event-name">
     <div>
       {current&&<p className="yrg-eyebrow" aria-live="polite">

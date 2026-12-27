@@ -1,7 +1,7 @@
 import type {Database,Input} from "../db/libsql.mjs";
 import {sessionSnapshot,fromSite,configFor,SQL_TIME} from "./auth";
-import {snapshot} from "./scheduled-server";
-import {controlState,getRole,isManual,ownerId,validId,type Session,type Settings} from "./manual-control";
+import {snapshot,qualifierCount} from "./scheduled-server";
+import {controlState,getRole,isManual,keepOpeningLock,ownerId,validId,type Session,type Settings} from "./manual-control";
 import type {AdminState,Person,Command,Window} from "./manual-types";
 
 const respond=(body:unknown,status=200)=>Response.json(body,{status,headers:{"Cache-Control":"private, no-store"}});
@@ -111,8 +111,12 @@ async function write(req:Request,db:Database,env:Settings,s:Session){
    // Both the displayed and committed bracket are constrained by the same
    // immutable earlier votes. The count and old deadline are checked under lock.
    condition=` AND ${SQL_TIME}>=?`;guards.push(current?.end??0);
-   if(cmd.match===1)condition+=" AND (SELECT count(*) FROM yrg26_games)>=16";
-   if(cmd.match===0)condition+=" AND (SELECT count(*) FROM yrg26_games)<16";
+   if(cmd.match<=1){
+    // Version protects the window identity. Recount the live qualifying
+    // ballot under the same write lock as Start, including for Reopen.
+    const count=keepOpeningLock(s,timers,env)?"(SELECT count(*) FROM yrg26_games)":qualifierCount;
+    condition+=" AND "+count+(cmd.match===1?">=16":"<16");
+   }
    expression=`json_set(?, '$.windows[#]',json_object('match',?,'start',${SQL_TIME},'end',${SQL_TIME}+?,'restartSeconds',?))`;
    args.push(cmd.match,cmd.seconds*1000,cmd.seconds);
    operation+=" "+cmd.match;

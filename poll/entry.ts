@@ -3,7 +3,7 @@ import {auth,type TwitchEnv} from "./auth";
 import {admin} from "./admin-server";
 import {poll,reply,search} from "./server";
 
-type Settings=TwitchEnv & {YRG_TOURNAMENT?:string;YRG_OWNER_TWITCH_ID?:string;PUBLIC_ORIGIN?:string;TURSO_DATABASE_URL?:string;TURSO_AUTH_TOKEN?:string};
+type Settings=TwitchEnv & {YRG_TOURNAMENT?:string;YRG_OWNER_TWITCH_ID?:string;YRG_FROZEN_OPENING?:string;PUBLIC_ORIGIN?:string;TURSO_DATABASE_URL?:string;TURSO_AUTH_TOKEN?:string};
 const privateHeaders={"Cache-Control":"private, no-store","CDN-Cache-Control":"no-store","Netlify-CDN-Cache-Control":"no-store","Referrer-Policy":"no-referrer"};
 export function noHead(){return new Response(null,{status:405,headers:privateHeaders})}
 export async function handle(raw:Request,env:Settings,existing?:Database):Promise<Response>{
@@ -47,6 +47,7 @@ export function route(req:Request){
   PUBLIC_ORIGIN:process.env.PUBLIC_ORIGIN,
   YRG_TOURNAMENT:process.env.YRG_TOURNAMENT,
   YRG_OWNER_TWITCH_ID:process.env.YRG_OWNER_TWITCH_ID,
+  YRG_FROZEN_OPENING:process.env.YRG_FROZEN_OPENING,
   TWITCH_CLIENT_ID:process.env.TWITCH_CLIENT_ID,
   TWITCH_CLIENT_SECRET:process.env.TWITCH_CLIENT_SECRET,
   TWITCH_REDIRECT_URI:process.env.TWITCH_REDIRECT_URI,

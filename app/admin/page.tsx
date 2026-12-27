@@ -133,7 +133,7 @@ function RunningTools({control,run,disabled,adjust}:Props&{adjust:()=>void}){
     </div></>:
     <div className="mc-confirm mc-period-confirm">
      <p id="mc-effect" role="status">{clearing?
-       <>Permanently clear all votes and voter avatars for <strong>{scope}</strong>, including votes received before the reset takes effect? Everyone can vote again. The timer keeps running. {match===0?"Nominated games stay. The top 16 can change.":"Qualifying votes and earlier results stay."} The regular poll is untouched. {match===0?"With no new votes, earlier nominations rank first.":"At 0–0 the higher original seed wins."} Restart the timer first if voters need more time.</>:
+       <>Permanently clear all votes and voter avatars for <strong>{scope}</strong>, including votes received before the reset takes effect? Everyone can vote again. The timer keeps running. {match===0?"The standings and projected bracket clear. Games return when voted for again.":"Qualifying votes and earlier results stay."} The regular poll is untouched. {match===0?"At least 16 different games need a vote each.":"At 0–0 the higher original seed wins."} Restart the timer first if voters need more time.</>:
        restarting?<><strong>Restart {scope} at {format(restartSeconds!)}?</strong> This replaces the remaining time. All votes stay. No other timer changes.</>:
        <>Close {scope} now and keep the votes already cast?</>}</p>
      {clearing&&<label className="mc-phrase">Type <strong>{phrase}</strong> to confirm
@@ -189,8 +189,8 @@ function ActivePanel({control,run,disabled,now}:{now:number}&Props){
       <Team key={battle.left.key} game={battle.left} points={running?battle.votes[0]:undefined}/>
       <Team key={battle.right.key} game={battle.right} points={running?battle.votes[1]:undefined}/>
     </div>}
-    {opening&&<p>{running?"The top 16 qualify when voting closes.":event.last===0?
-      "Voting closed. Reopen to collect "+Math.max(0,16-event.count)+" more distinct games. All votes carry over.":
+    {opening&&<p>{running?"Only games with votes qualify. At least 16 are needed.":event.last===0?
+      "Voting closed. Reopen to collect "+Math.max(0,16-event.count)+" more games with votes. All votes carry over.":
       "Chat gets one vote per Twitch account. Nominating a game counts as that vote."}</p>}
     {id===1&&!running&&<p>The top 16 are locked in. Start battle 1 when chat is ready.</p>}
     {running&&!edit?<RunningTools key={[control.version,locked,event.ballot].join("-")}

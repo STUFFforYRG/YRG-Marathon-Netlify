@@ -99,7 +99,7 @@ export function Bracket({event,now,games,signedIn,busy,expired,onPick}:Props){
  const champion=event.champion;
  const hasPick=games.some(g=>g.mine);
  const note=event.phase==="finished"?"Final results":projected?
-   event.seeds.length?"Projected seeds · The top 16 lock in when voting closes.":"The top 16 will appear here.":
+   event.seeds.length?"Projected seeds · At close, at least 16 games need votes to lock the bracket.":"The top 16 will appear here.":
    active?"Select a game in the live battle to vote.":event.phase==="battle"?"Updating results…":"16 games · Single elimination";
  return <section id="battle-schedule" tabIndex={-1} className={"yrg-schedule bt"+(wide?" bt-wide":"")} aria-labelledby="yrg-schedule-title">
    <div className="yrg-schedule-title">

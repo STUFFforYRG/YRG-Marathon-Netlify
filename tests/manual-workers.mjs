@@ -72,6 +72,7 @@ async function main(){
   assert.equal(event.status,"running");
   const base={action:"add",match:0,ballot:event.ballot};
   const votes=await race(file,"/api/poll",[[a,{...base,name:"Outer Wilds"}],[b,{...base,name:"Balatro"}]]);
+  assert.equal(db.prepare("SELECT count(*) n FROM yrg26_games").get().n,1,"No losing nomination stored");
   const winning=votes[0]===200?"Outer Wilds":"Balatro";
   for(const client of [a,b]){
    const {games}=await client.poll();
