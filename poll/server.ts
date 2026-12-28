@@ -109,7 +109,7 @@ function board(rows:Entry[]):Standing[] {
    score:avatars.length,mine:!!row.mine,added:row.added,avatars})
  }).sort(order)
 }
-function nomination(title:string,id:number|null,art?:string){
+export function nomination(title:string,id:number|null,art?:string){
  const choice=known(title,id);
  return {key:choice?.key||compact(title),name:choice?.name||title,steamId:choice?.steamId||id,
   art:choice?.art.startsWith("/")?choice.art:(id?steamArt(art,id):choice?.art||wikiImage(art))};

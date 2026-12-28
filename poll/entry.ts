@@ -1,5 +1,6 @@
 import {connect,type Database} from "../db/libsql.mjs";
 import {auth,type TwitchEnv} from "./auth";
+import {quick} from "./quick-server";
 import {admin} from "./admin-server";
 import {poll,reply,search} from "./server";
 
@@ -19,7 +20,7 @@ export async function handle(raw:Request,env:Settings,existing?:Database):Promis
   const origin=raw.headers.get("origin");
   if(origin&&origin!==publicURL.origin)return reply({error:"Use the poll in this tab."},403);
   let body:string|undefined;
-  if(raw.method==="POST"&&(route.pathname==="/api/poll"||route.pathname==="/api/admin")){
+  if(raw.method==="POST"&&(route.pathname==="/api/poll"||route.pathname==="/api/admin"||route.pathname==="/api/quick")){
    const text=await raw.text();
    if(text.length>4096||new TextEncoder().encode(text).byteLength>4096)
       return reply({error:"Title too long."},413);
@@ -31,6 +32,7 @@ export async function handle(raw:Request,env:Settings,existing?:Database):Promis
   else{
    const db=existing??connect(env);
    if(route.pathname==="/api/poll")response=await poll(req,db,env);
+   else if(route.pathname==="/api/quick")response=await quick(req,db,env);
    else if(route.pathname==="/api/admin")response=await admin(req,db,env);
    else if(route.pathname.startsWith("/api/auth/"))response=await auth(req,db,env);
    else return reply({error:"Unknown poll route."},404);

@@ -524,7 +524,7 @@ export default function AdminPage(){
     {data&&me&&canRun&&props&&event&&<div key={me.id}>
      <div className="mc-topline">
       <div className="heading"><h2>Tournament controls</h2></div>
-      <nav aria-label="Tournament controls"><a href="#battle-times">Battle timers</a>{role==="owner"&&<a href="#admin-access">Admins</a>}</nav>
+      <nav aria-label="Tournament controls">{role==="owner"&&<a href="/quick">Quick battle</a>}<a href="#battle-times">Battle timers</a>{role==="owner"&&<a href="#admin-access">Admins</a>}</nav>
      </div>
      <div className={"mc-grid"+(event.status==="finished"?" mc-done":"")}>
       <ActivePanel {...props} now={now} key={[event.last,event.match,event.ends,event.next,planned(props.control.plan,next)].join("-")}/>
