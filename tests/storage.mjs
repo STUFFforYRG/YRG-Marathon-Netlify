@@ -96,8 +96,13 @@ try{
  assert.deepEqual((await restored.poll()).games,[]);
  assert.equal(second.fixture.db.prepare("SELECT count(*) n FROM games WHERE steam_id=753640").get().n,1);
  const expiredState=await mock.start(restored);
- second.fixture.db.exec("UPDATE auth_attempts SET expires=0");
- const invalid=await mock.callback(restored,expiredState,p);
+ const clock=Date.now;
+ let invalid;
+ try{
+  const cutoff=clock()+600001;
+  Date.now=()=>cutoff;
+  invalid=await mock.callback(restored,expiredState,p);
+ }finally{Date.now=clock}
  assert.equal(invalid.headers.get("location"),"/?auth=failed");
  assert.equal(mock.issues.length,0);
  assert.equal(mock.calls.unexpected,0);

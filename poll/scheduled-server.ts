@@ -15,12 +15,13 @@ export const qualifierCount="(SELECT count(DISTINCT game) FROM yrg26_votes WHERE
 
 // The qualifier and each completed battle become immutable once their time
 // window closes. Subsequent requests derive the same bracket after cold starts.
+// Only the strip is sampled. Scores, vote ownership and seeds use every vote.
 const standingsSQL=`SELECT g.key,g.name,g.art,g.steam_id,g.added,
  (SELECT count(*) FROM yrg26_votes WHERE game=g.key AND battle=0) AS score,
  EXISTS(SELECT 1 FROM yrg26_votes WHERE game=g.key AND battle=? AND voter=?) AS mine,
  (SELECT json_group_array(avatar) FROM (
    SELECT p.avatar FROM yrg26_votes v JOIN twitch_profiles p ON p.id=v.voter
-   WHERE v.game=g.key AND v.battle=? ORDER BY v.at DESC,v.voter
+   WHERE v.game=g.key AND v.battle=? ORDER BY v.at DESC,v.voter LIMIT 32
  )) AS avatars,
  (SELECT json_group_object(battle,n) FROM (
    SELECT battle,count(*) n FROM yrg26_votes WHERE game=g.key AND battle>0 GROUP BY battle

@@ -183,6 +183,7 @@ export default function Marathon(){
    latest.current=data.games;setGames(data.games)
   }
  },[]);
+ const readFailures=useRef(0);
  const refresh=useCallback(async()=>{
   if(reading.current||locking.current||document.hidden)return;
   reading.current=true;
@@ -190,9 +191,11 @@ export default function Marathon(){
   try{
    const data=await ballot();
    if(epoch.current!==token)return;
+   readFailures.current=0;
    apply(data)
   }catch(error){
    if(epoch.current!==token)return;
+   readFailures.current=Math.min(3,readFailures.current+1);
    setState("down");
    if(addressDenied(error)){setBlocked(true);setModal(null);setToast(null)}
   }
@@ -207,10 +210,19 @@ export default function Marathon(){
     window.history.replaceState(null,"",window.location.pathname)
    }
   }
-  refresh();
-  const timer=window.setInterval(refresh,2000);
+  // Stagger background reads. Never replay a vote, undo or login.
+  let cancelled=false,timer:number|undefined;
+  async function pollAgain(){
+   await refresh();
+   if(cancelled)return;
+   const delay=readFailures.current
+    ? 3000*2**readFailures.current+Math.random()*3000
+    : eventRef.current?4000+Math.random()*2000:2000;
+   timer=window.setTimeout(pollAgain,delay);
+  }
+  void pollAgain();
   window.addEventListener("online",refresh);document.addEventListener("visibilitychange",refresh);
-  return ()=>{clearInterval(timer);window.removeEventListener("online",refresh);document.removeEventListener("visibilitychange",refresh)}
+  return ()=>{cancelled=true;clearTimeout(timer);window.removeEventListener("online",refresh);document.removeEventListener("visibilitychange",refresh)}
  },[refresh,blocked]);
  useEffect(()=>{
   if(blocked||!event||event.phase==="finished"||event.phase==="waiting")return;
@@ -220,7 +232,7 @@ export default function Marathon(){
    return Math.ceil((event.ends-actual)/1000)===Math.ceil((event.ends-prior)/1000)?prior:actual;
   });
   const interval=window.setInterval(tick,250);
-  const boundary=window.setTimeout(()=>{tick();void refresh()},Math.max(100,event.ends-syncedNow()+20));
+  const boundary=window.setTimeout(()=>{tick();void refresh()},Math.max(100,event.ends-syncedNow()+20+Math.random()*800));
   return ()=>{clearInterval(interval);clearTimeout(boundary)}
  },[event?.ends,event?.phase,refresh,syncedNow,blocked]);
  useEffect(()=>{if(toast){const t=window.setTimeout(()=>setToast(null),3700);return()=>clearTimeout(t)}},[toast]);

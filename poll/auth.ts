@@ -1,3 +1,4 @@
+import {createHmac,timingSafeEqual} from "node:crypto";
 import type {Database} from "../db/libsql.mjs";
 // Twitch is contacted only after explicit sign-in and return from the configured callback.
 export type TwitchEnv={TWITCH_CLIENT_ID?:string;TWITCH_CLIENT_SECRET?:string;TWITCH_REDIRECT_URI?:string};
@@ -19,6 +20,33 @@ export function configFor(req:Request,env:TwitchEnv){
  if(url.protocol!=="https:"&&!(url.protocol==="http:"&&["localhost","127.0.0.1"].includes(url.hostname)))return null;
  if(redirect!==url.origin+callback)return null;
  return {id,secret,redirect}
+}
+// Unique browser nonce in an HttpOnly cookie. The redirect carries only the
+// issue time and a domain-separated MAC, never the nonce or a session token.
+const loginLife=600_000;
+function signature(config:NonNullable<ReturnType<typeof configFor>>,browser:string,issued:string){
+ return createHmac("sha256",config.secret)
+  .update(JSON.stringify(["yrg-login-v2",config.id,config.redirect,browser,issued])).digest();
+}
+async function consume(db:Database,config:NonNullable<ReturnType<typeof configFor>>,state:string,browser:string,now:number){
+ if(!browser)return false;
+ if(/^[a-f0-9]{64}$/.test(state)){
+  // Finish redirects issued by the preceding deployment.
+  const old=await db.prepare("DELETE FROM auth_attempts WHERE state_hash=? AND browser_hash=? AND expires>?")
+    .bind(await hash(state),await hash(browser),now).all();
+  return old.meta.changes===1;
+ }
+ const parts=/^v2([0-9]{13})([a-f0-9]{64})$/.exec(state);
+ if(!parts)return false;
+ const issued=Number(parts[1]);
+ if(issued>now+30_000||now>=issued+loginLife||
+    !timingSafeEqual(signature(config,browser,parts[1]),Buffer.from(parts[2],"hex")))return false;
+ // Claim exactly once before contacting Twitch, even across workers.
+ // Legacy DELETE keys are hex, so they cannot consume a used marker.
+ const result=await db.prepare(`INSERT INTO auth_attempts(state_hash,browser_hash,expires)
+  VALUES(?,?,?) ON CONFLICT(state_hash) DO NOTHING`)
+  .bind("used-v2:"+await hash(state),await hash(browser),issued+2*loginLife).all();
+ return result.meta.changes===1;
 }
 function cookieName(req:Request,kind:string){
  return (new URL(req.url).protocol==="https:"?"__Host-":"")+"yrg_"+kind
@@ -100,13 +128,9 @@ export async function auth(req:Request,db:Database,env:TwitchEnv){
  const now=Date.now();
  if(url.pathname==="/api/auth/twitch"){
   if(req.headers.get("sec-fetch-site")==="cross-site")return problem(403,"Sign in from the poll.");
-  const state=random(),browser=random();
+  const browser=random(),issued=String(now);
+  const state="v2"+issued+signature(config,browser,issued).toString("hex");
   const returnToAdmin=url.searchParams.get("return")==="admin";
-  await db.batch([
-   db.prepare("DELETE FROM auth_attempts WHERE expires<=?").bind(now),
-   db.prepare("DELETE FROM auth_sessions WHERE expires<=?").bind(now),
-   db.prepare("INSERT INTO auth_attempts (state_hash,browser_hash,expires) VALUES(?,?,?)").bind(await hash(state),await hash(browser),now+600000)
-  ]);
   const params=new URLSearchParams({client_id:config.id,redirect_uri:config.redirect,response_type:"code",scope:"openid",state});
   return redirectTo(idHost+"authorize?"+params,[setCookie(req,"login",browser,600),...(returnToAdmin?[setCookie(req,"destination",browser,600)]:[])])
  }
@@ -114,11 +138,7 @@ export async function auth(req:Request,db:Database,env:TwitchEnv){
  const state=url.searchParams.get("state")||"", browser=getCookie(req,"login");
  const clear=setCookie(req,"login","",0);
  const failed=()=>redirectTo("/?auth=failed",[clear]);
- if(!browser||!/^([0-9a-f]{64})$/.test(state))return failed();
- // Consume this browser-bound login once, before any provider request.
- const attempt=await db.prepare("DELETE FROM auth_attempts WHERE state_hash=? AND browser_hash=? AND expires>?")
-   .bind(await hash(state),await hash(browser),now).all();
- if(attempt.meta.changes!==1)return failed();
+ if(!await consume(db,config,state,browser,now))return failed();
  if(url.searchParams.has("error"))return redirectTo("/?auth=cancelled",[clear]);
  const code=url.searchParams.get("code");
  if(!code||code.length>1024)return failed();
@@ -141,12 +161,22 @@ export async function auth(req:Request,db:Database,env:TwitchEnv){
   if(typeof label!=="string"||!label.trim())return failed();
   const token=random(),old=getCookie(req,"session");
   // Neither the access token nor the refresh token is stored in the database or the browser.
-  await db.batch([
-   db.prepare("INSERT INTO twitch_profiles (id,name,avatar) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,avatar=excluded.avatar")
-     .bind(id,label.trim().slice(0,80),avatarURL(user.profile_image_url)),
-   db.prepare("DELETE FROM auth_sessions WHERE digest=?").bind(await hash(old)),
-   db.prepare("INSERT INTO auth_sessions (digest,user_id,client,expires) VALUES(?,?,?,?)").bind(await hash(token),id,config.id,now+ttl*1000)
-  ]);
+  const writes=[
+   db.prepare(`INSERT INTO twitch_profiles (id,name,avatar) VALUES(?,?,?)
+    ON CONFLICT(id) DO UPDATE SET name=excluded.name,avatar=excluded.avatar
+    WHERE name<>excluded.name OR avatar<>excluded.avatar`)
+     .bind(id,label.trim().slice(0,80),avatarURL(user.profile_image_url))
+  ];
+  if(old)writes.push(db.prepare("DELETE FROM auth_sessions WHERE digest=?").bind(await hash(old)));
+  writes.push(db.prepare("INSERT INTO auth_sessions (digest,user_id,client,expires) VALUES(?,?,?,?)").bind(await hash(token),id,config.id,now+ttl*1000));
+  // Expiry is always checked on use. Bound housekeeping even after a surge.
+  if(crypto.getRandomValues(new Uint8Array(1))[0]<16){
+   for(const table of ["auth_attempts","auth_sessions"]){
+    writes.push(db.prepare(`DELETE FROM ${table} WHERE rowid IN
+     (SELECT rowid FROM ${table} WHERE expires<=? ORDER BY expires LIMIT 64)`).bind(now));
+   }
+  }
+  await db.batch(writes);
   const toAdmin=getCookie(req,"destination")===browser;
   return redirectTo(toAdmin?"/admin":"/",[clear,setCookie(req,"session",token,ttl),...(toAdmin?[setCookie(req,"destination","",0)]:[])])
  }catch{return failed()}
