@@ -149,6 +149,52 @@ function RunningTools({control,run,disabled,adjust}:Props&{adjust:()=>void}){
     </div>}
  </div>;
 }
+function BattleReset({control,run,disabled,battle:b}:Props&{battle:Battle}){
+ const {status}=control.event;
+ const [armed,arm]=useState(false),[typed,type]=useState("");
+ const field=useRef<HTMLInputElement>(null),trigger=useRef<HTMLButtonElement>(null);
+ const returning=useRef(false);
+ const phrase="REMATCH "+b.id;
+ const running=status==="running";
+ const effect=useId();
+ function cancel(){
+  returning.current=true;arm(false);type("");
+ }
+ useEffect(()=>{
+  if(armed)field.current?.focus();
+  else if(returning.current){returning.current=false;trigger.current?.focus()}
+ },[armed]);
+ async function confirm(){
+  if(disabled||typed!==phrase)return;
+  await run({action:"resetBattle",match:b.id,status,confirm:typed},
+    "Battle "+b.id+" cleared. Set the duration and start the rematch when ready.");
+ }
+ return <div className="mc-editor" onKeyDown={e=>{
+  if(armed&&e.key==="Escape"&&!e.nativeEvent.isComposing){e.preventDefault();cancel()}
+ }}>
+  {!armed?<div className="mc-reset-row">
+   <p id={effect}><strong>{matchup(b)}</strong><br/>
+    {running?"Stop this battle and clear its votes.":"Clear the last result before another battle starts."} The rematch waits for you.</p>
+   <button type="button" ref={trigger} id="reset-battle" className="mc-danger"
+    disabled={disabled} aria-describedby={effect} onClick={()=>arm(true)}>Reset battle {b.id}</button>
+  </div>:<div className="mc-confirm mc-period-confirm" role="group" aria-labelledby={effect}>
+   <p id={effect}><strong>Reset battle {b.id} &middot; {matchup(b)}?</strong><br/>
+    {running?"The timer stops. ":b.id===15?"The champion is removed. ":"The winner loses this spot in the next round. "}
+    This permanently clears the result, avatars and all votes for this battle, including votes received before confirmation takes effect.
+    {" "}The same two games return at 0&ndash;0. Everyone can vote again once you press Start timer.
+    {" "}Qualifying votes, earlier battles and the regular poll stay intact.</p>
+   <label className="mc-phrase">Type <strong>{phrase}</strong> to confirm
+    <input ref={field} id="rematch-confirm" type="text" autoComplete="off" spellCheck={false} disabled={disabled}
+     aria-describedby={effect} maxLength={32} value={typed} onChange={e=>type(e.target.value)}/>
+   </label>
+   <div className="mc-row">
+    <button type="button" disabled={disabled} onClick={cancel}>Cancel</button>
+    <button type="button" className="mc-danger" disabled={disabled||typed!==phrase}
+     aria-describedby={effect} onClick={confirm}>Clear battle {b.id} and wait</button>
+   </div>
+  </div>}
+ </div>
+}
 function ActivePanel({control,run,disabled,now}:{now:number}&Props){
  const {event,plan}=control;
  const running=event.status==="running",done=event.status==="finished";
@@ -192,7 +238,7 @@ function ActivePanel({control,run,disabled,now}:{now:number}&Props){
     {opening&&<p>{running?"Only games with votes qualify. At least 16 are needed.":event.last===0?
       "Voting closed. Reopen to collect "+Math.max(0,16-event.count)+" more games with votes. All votes carry over.":
       "Chat gets one vote per Twitch account. Nominating a game counts as that vote."}</p>}
-    {id===1&&!running&&<p>The top 16 are locked in. Start battle 1 when chat is ready.</p>}
+    {control.rematch===id?<p role="status"><strong>Rematch ready.</strong> Votes are cleared. Choose a duration and press Start timer to reopen battle {id}.</p>:id===1&&!running&&<p>The top 16 are locked in. Start battle 1 when chat is ready.</p>}
     {running&&!edit?<RunningTools key={[control.version,locked,event.ballot].join("-")}
       control={control} run={run} disabled={locked}
       adjust={()=>{setDuration(parts(Math.min(86400,Math.max(1,remaining))));toggle(true)}}/>:id!==null&&<div className="mc-editor" onKeyDown={e=>{
@@ -211,9 +257,12 @@ function ActivePanel({control,run,disabled,now}:{now:number}&Props){
       {opening&&!running&&!duration.min&&!duration.sec?<p>Set the duration, then press {start} to {event.last===0?"reopen":"start"} open voting.</p>:
        !total?null:
        <p>{running?"This replaces the time left when the server accepts the change. Votes stay in place.":
-        "Start timer "+(opening?(event.last===0?"reopens voting":"opens voting"):"starts battle "+id)+" for "+format(total)+". At zero, voting closes. "+(id===15?"The winner is final.":"The next battle waits for an admin.")}</p>}
+        "Start timer "+(opening?(event.last===0?"reopens voting":"opens voting"):"starts battle "+id)+" for "+format(total)+". At zero, voting closes. "+(id===15?"The winner is shown on the poll.":"The next battle waits for an admin.")}</p>}
     </div>}
   </>}
+  {control.resettable!==undefined&&!edit&&<BattleReset
+    key={[control.version,event.status,locked].join("-")}
+    control={control} run={run} disabled={locked} battle={event.battles[control.resettable-1]}/>}
  </section>
 }
 function DefaultPanel({control,run,disabled}:Props){
@@ -313,7 +362,7 @@ function AccessPanel({control,owner,run,disabled,refresh}:Props&{owner:Person;re
  return <section className="mc-panel mc-access">
   <div>
    <h2><ShieldCheck size={20}/>Manage admins</h2>
-   <p>Admins can start and restart timers, close voting and reset the current votes. Only you can grant or revoke access.</p>
+   <p>Admins can start and restart timers, close voting, clear current votes and reset the latest battle. Only you can grant or revoke access.</p>
    <p>Ask them to sign in at <strong>/admin</strong> and send their numeric Twitch ID.</p>
    <form className="mc-search" onSubmit={e=>{e.preventDefault();void lookup()}}>
     <input placeholder="Twitch ID" aria-label="Twitch ID to verify" type="text" inputMode="numeric" autoComplete="off"
@@ -427,7 +476,7 @@ export default function AdminPage(){
    try{
     const next=await sendAdmin({...body,version:control.version});
     apply(next);
-    if(next.control&&(document.activeElement===initiator||document.activeElement===document.body)){
+    if(next.control&&(body.action==="resetBattle"||document.activeElement===initiator||document.activeElement===document.body)){
       focusNext.current=body.action==="override"?"edit-battle-"+body.match:
         body.action==="grant"?"admin-lookup":body.action==="revoke"?"admin-roster":
         body.action==="defaults"?"round-defaults":body.action==="restart"?"restart-timer":

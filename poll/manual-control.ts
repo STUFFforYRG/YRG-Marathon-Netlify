@@ -25,7 +25,9 @@ export function getRole(session:Session,env:Settings):AdminState["role"]{
 export function keepOpeningLock(session:Session,timers:Timers,env:Settings){
  const w=timers.windows.at(-1);
  return !!w&&w.match===0&&session.serverNow>=w.end&&
-  env.YRG_FROZEN_OPENING===[session.control?.captured,timers.windows.length,w.start,w.end].join(".");
+  // A first battle already ran. Keep even a legacy zero-vote seed locked
+  // while waiting for its replay, without reopening qualification.
+  (timers.rematch===1||env.YRG_FROZEN_OPENING===[session.control?.captured,timers.windows.length,w.start,w.end].join("."));
 }
 
 export function controlState(session:Session){
@@ -34,5 +36,9 @@ export function controlState(session:Session){
  const timers:Timers=c.timers===null?adopt(c.captured,session.opens,session.ready):JSON.parse(c.timers!);
  if(!Number.isSafeInteger(c.version)||!Array.isArray(timers.windows)||session.serverNow<c.captured)
   throw Error("Invalid manual state");
- return {version:c.version,timers,phase:manualPhase(session.serverNow,timers.windows,timers.legacyFinished)};
+ const phase=manualPhase(session.serverNow,timers.windows,timers.legacyFinished);
+ // An older compatible worker may have started the rematch without
+ // removing the optional marker. Its actual window takes precedence.
+ if(timers.rematch!==undefined&&phase.last>=timers.rematch)delete timers.rematch;
+ return {version:c.version,timers,phase};
 }

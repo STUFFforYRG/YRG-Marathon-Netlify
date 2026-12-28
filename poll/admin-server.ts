@@ -17,6 +17,14 @@ function restartLength(w?:Window){
  if(duration(seconds))return seconds;
 }
 const battle=(n:number)=>Number.isInteger(n)&&n>=1&&n<=15;
+// Only the last window can be unwound. A pending rematch seals every
+// earlier result, even though the previous window is now last.
+function resetTarget(timers:ReturnType<typeof controlState>["timers"]){
+ const w=timers.windows.at(-1),prior=timers.windows.at(-2);
+ if(timers.rematch!==undefined||!w||!battle(w.match)||!prior||
+    prior.match!==w.match-1||prior.end>w.start||timers.legacyFinished&&w.match!==15)return;
+ return w.match;
+}
 const fields=(v:object,names:string[])=>Object.keys(v).every(k=>k==="action"||k==="version"||names.includes(k));
 const directorySQL=`SELECT p.id,p.name,p.avatar FROM twitch_profiles p JOIN yrg_manual m ON m.singleton=1
  WHERE m.version=? AND (p.id=? OR EXISTS(SELECT 1 FROM json_each(m.admins) WHERE value=p.id))
@@ -50,6 +58,7 @@ async function read(req:Request,db:Database,env:Settings,s:Session,lookup:string
  if(latest.account?.id!==me.id||getRole(latest,env)!==role)return deny("Sign in or check your access.",403);
  if(latest.control?.version!==version)return stale();
  state.control={version,event:event as NonNullable<AdminState["control"]>["event"],plan:timers.plan,
+  resettable:resetTarget(timers),rematch:timers.rematch,
   restartSeconds:event.status==="running"?restartLength(timers.windows.at(-1)):undefined,...extra};
  return respond(state);
 }
@@ -106,6 +115,7 @@ async function write(req:Request,db:Database,env:Settings,s:Session){
   case "start":{
    if(!fields(cmd,["match","seconds"])||!(cmd.match===0||battle(cmd.match))||!duration(cmd.seconds))return invalid();
    if(phase.active||phase.finished)return stale();
+   if(timers.rematch!==undefined&&cmd.match!==timers.rematch)return stale();
    const reopening=phase.last===0&&cmd.match===0;
    if(!reopening&&cmd.match!==phase.last+1)return deny("Start only the next ballot in order.",409);
    // Both the displayed and committed bracket are constrained by the same
@@ -117,9 +127,31 @@ async function write(req:Request,db:Database,env:Settings,s:Session){
     const count=keepOpeningLock(s,timers,env)?"(SELECT count(*) FROM yrg26_games)":qualifierCount;
     condition+=" AND "+count+(cmd.match===1?">=16":"<16");
    }
-   expression=`json_set(?, '$.windows[#]',json_object('match',?,'start',${SQL_TIME},'end',${SQL_TIME}+?,'restartSeconds',?))`;
+   // Even a same-millisecond replay must reject votes from the old ballot.
+   const replay=timers.rematch!==undefined;
+   delete timers.rematch;
+   expression=`json_set(?, '$.windows[#]',json_object('match',?,'start',${SQL_TIME},'end',${SQL_TIME}+?,'restartSeconds',?${replay?",'resetVersion',?":""}))`;
    args.push(cmd.match,cmd.seconds*1000,cmd.seconds);
+   if(replay)args.push(version+1);
    operation+=" "+cmd.match;
+   break;
+  }
+  case "resetBattle":{
+   if(!fields(cmd,["match","status","confirm"])||!battle(cmd.match)||
+      cmd.confirm!=="REMATCH "+cmd.match||!["running","waiting","finished"].includes(cmd.status))return invalid();
+   const status=phase.active?"running":phase.finished?"finished":"waiting";
+   if(!current||cmd.match!==resetTarget(timers)||cmd.status!==status||s.serverNow<current.start)return stale();
+   // Natural expiry does not increment the control version. Bind the
+   // confirmation to the observed side of the deadline under the write lock.
+   condition=phase.active?` AND ${SQL_TIME}>=? AND ${SQL_TIME}<?`:` AND ${SQL_TIME}>=?`;
+   if(phase.active)guards.push(current.start,current.end);else guards.push(current.end);
+   // A later vote would indicate an inconsistent history. Never orphan it.
+   condition+=" AND NOT EXISTS(SELECT 1 FROM yrg26_votes WHERE battle>?)";
+   guards.push(cmd.match);
+   windows.pop();
+   timers.legacyFinished=false;
+   timers.rematch=cmd.match;
+   operation+=" "+cmd.match+" "+status;
    break;
   }
   case "restart":
@@ -160,7 +192,7 @@ async function write(req:Request,db:Database,env:Settings,s:Session){
   ${condition}`).bind(JSON.stringify(timers),...args,JSON.stringify(admins),actor,operation,version,
    actor,owner,...(ownerOnly?[]:[actor]),s.digest,s.client,actor,...guards);
  const writes=[update];
- if(cmd.action==="resetVotes"){
+ if(cmd.action==="resetVotes"||cmd.action==="resetBattle"){
   // Same BEGIN IMMEDIATE batch. changes() refers to the immediately
   // preceding guarded UPDATE, excluding its audit trigger. A duplicate
   // with a stale version must never clear votes cast after the first reset.

@@ -19,6 +19,16 @@ function unpack(result) {
  const results=result.rows.map(row=>Object.fromEntries(result.cols.map((col,i)=>[col.name,decode(row[i])])));
  return {results,meta:{changes:result.affected_row_count}};
 }
+// Keep thrown messages, SQL, user data, headers and upstream bodies out of logs.
+// Report at most one warning per category per worker every 30 seconds.
+const warned=new Map();
+function report(kind,code){
+ const reason=["BLOCKED","SQLITE_BUSY","SQLITE_LOCKED","SQLITE_FULL","SQLITE_READONLY"].includes(code)?code:kind;
+ const now=Date.now();
+ if(now-(warned.get(reason)??0)<30000)return;
+ warned.set(reason,now);
+ console.warn("yrg-db",reason);
+}
 export function connect(env,transport=globalThis.fetch) {
  const url=new URL((env.TURSO_DATABASE_URL||"").trim().replace(/^libsql:\/\//,"https://"));
  const token=env.TURSO_AUTH_TOKEN?.trim();
@@ -27,13 +37,21 @@ export function connect(env,transport=globalThis.fetch) {
    throw Error("Expected a Turso libSQL database host and database token");
  const endpoint=url.origin+"/v2/pipeline";
  async function pipeline(request) {
-   const res=await transport(endpoint,{method:"POST",redirect:"error",cache:"no-store",
-    headers:{"content-type":"application/json",authorization:"Bearer "+token},
-    body:JSON.stringify({requests:[request,{type:"close"}]}),signal:AbortSignal.timeout(8000)});
-   if(!res.ok)throw Error("Database unavailable");
-   const {results}=await res.json();
-   if(results?.[0]?.type!=="ok"||results[0].response?.type!==request.type||results[1]?.type!=="ok")
+   let res,results;
+   try{
+     res=await transport(endpoint,{method:"POST",redirect:"error",cache:"no-store",
+      headers:{"content-type":"application/json",authorization:"Bearer "+token},
+      body:JSON.stringify({requests:[request,{type:"close"}]}),signal:AbortSignal.timeout(8000)});
+     if(res.ok)({results}=await res.json());
+   }catch(error){
+     report(error?.name==="TimeoutError"?"timeout":res?"response":"transport");
+     throw error;
+   }
+   if(!res.ok){report("http-"+res.status);throw Error("Database unavailable")}
+   if(results?.[0]?.type!=="ok"||results[0].response?.type!==request.type||results[1]?.type!=="ok"){
+     report("query",results?.[0]?.error?.code);
      throw Error("Database request failed");
+   }
    return results[0].response.result;
  }
  function prepare(sql) {
@@ -52,7 +70,10 @@ export function connect(env,transport=globalThis.fetch) {
    const result=await pipeline({type:"batch",batch:{steps}});
    const {step_results:rows,step_errors:errors}=result;
    if(rows?.length!==steps.length||errors?.length!==steps.length||errors.some(Boolean)||
-      !rows[chain.length-1]||rows[chain.length]!==null)throw Error("Database transaction failed");
+      !rows[chain.length-1]||rows[chain.length]!==null){
+     report("transaction",errors?.find(Boolean)?.code);
+     throw Error("Database transaction failed");
+   }
    return rows.slice(1,chain.length-1).map(unpack);
  }
  return {prepare,batch};

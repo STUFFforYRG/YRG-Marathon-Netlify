@@ -2,7 +2,7 @@ import {order,type Standing} from "./catalog";
 import {SEED_PAIRS,phaseAt,type Battle,type Tallies} from "./tournament";
 import type {Window,ManualEvent,Plan} from "./manual-types";
 
-export type Timers={windows:Window[];plan:Plan;legacyFinished:boolean};
+export type Timers={windows:Window[];plan:Plan;legacyFinished:boolean;rematch?:number};
 export function defaultPlan():Plan{return {defaults:[900,900,1200,2100],overrides:{}}}
 
 // Only the immutable handoff instant is interpreted by the old schedule.
