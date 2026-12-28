@@ -239,3 +239,9 @@ button.bt-side:focus-visible{outline:2px solid white;outline-offset:-2px}
  .yrg-battle-time{font-size:.8rem;gap:4px}
  .yrg-battle-time .yrg-time{font-size:clamp(1.35rem,6vw,1.85rem)}
 }
+
+.yrg-manage.qb-links{flex-wrap:wrap;gap:4px 20px;align-items:center;padding-top:4px}
+.qb-links a{display:inline-flex;align-items:center;gap:7px;min-height:44px}
+.qb-links a:first-child{margin-right:auto;text-decoration:none;color:#fafafa}
+.qb-links a:first-child svg{color:var(--red)}
+.qb-links a:focus-visible{outline:2px solid white;outline-offset:3px}

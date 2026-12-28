@@ -1,9 +1,10 @@
 "use client";
 
 import { type KeyboardEvent, type CSSProperties, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronUp, Copy, Gamepad2, LoaderCircle, LogOut, Plus, Search, Share2, X } from "lucide-react";
+import { Check, ChevronUp, Copy, Gamepad2, LoaderCircle, LogOut, Plus, Search, Share2, Swords, X } from "lucide-react";
 import { type Choice, type Standing, clean, compact, keyOf, library, match, sources, enrich, known, catalogSearch, mergeResults, steamNumber, bundledCount } from "../poll/catalog";
 
+import {VoterStrip,avatarFallback} from "./VoterStrip";
 import {syncCatalog,retrySync,type SyncInfo} from "../poll/sync";
 import {emptyBoard as initialBoard} from "../poll/catalog";
 import { asset, lookup, ballot, logout, type Viewer, type PollState } from "../poll/client";
@@ -24,18 +25,6 @@ function Picture({item,small=false}:{item:Choice;small?:boolean}){
  return <div className="art missing" style={{backgroundColor:"hsl("+hue+" 56% 32%)"}} aria-hidden="true"><Gamepad2 strokeWidth={1.4}/><b>{item.name.split(" ").map(w=>w[0]).join("").slice(0,3)}</b></div>
 }
 
-function avatarFallback(e:{currentTarget:HTMLImageElement}){
- if(e.currentTarget.getAttribute("src")!=="/avatar.svg")e.currentTarget.src="/avatar.svg"
-}
-function VoterStrip({avatars}:{avatars?:string[]}){
- if(!avatars?.length)return null;
- return <div className="voter-strip" role="group" aria-label="Voter avatars">
-   <div className="voter-track" style={{"--scroll-duration":Math.max(7,avatars.length*1.35)+"s"} as CSSProperties}>
-    {avatars.map((url,i)=><img key={i} data-avatar="" src={url} alt="" width={22} height={22} loading="lazy" referrerPolicy="no-referrer"
-     onError={avatarFallback}/>)}
-   </div>
- </div>
-}
 function GameCard({game,rank,vote,busy,locked,signedIn,seed}:{game:Standing;rank:number;seed?:number;vote:(button:HTMLButtonElement)=>void;busy:boolean;locked:boolean;signedIn:boolean}){
  const top=!!seed||rank<=3;
  const action=game.mine?"Voted. Undo vote for ": "Vote for ";
@@ -420,7 +409,10 @@ export default function Marathon(){
    </div>
   </div></header>
   <main className="wrap">
-   {manage&&user&&<div className="yrg-manage"><a href="/admin">{event?.manual&&event.next===0?"Set voting timer":"Manage tournament"}</a></div>}
+   <nav className="yrg-manage qb-links" aria-label="Poll links">
+    <a href="/quick"><Swords aria-hidden="true" size={16}/> Quick battle</a>
+    {manage&&user&&<a href="/admin">{event?.manual&&event.next===0?"Set voting timer":"Manage tournament"}</a>}
+   </nav>
    {readOnly&&<p className="yrg-outage" role="status">Voting is temporarily disabled.</p>}
    {event&&<EventHeading event={event} now={now} offline={state==="down"}/>}
    {canBrowse&&<div className="actions">

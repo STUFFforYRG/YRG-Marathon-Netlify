@@ -68,6 +68,11 @@ const problem=(status:number,error:string)=>Response.json({error},{status,header
 export function fromSite(req:Request){
  return req.headers.get("origin")===new URL(req.url).origin&&req.headers.get("sec-fetch-site")!=="cross-site"
 }
+// Share only the existing credential parser with the independent quick poll.
+export async function quickIdentity(req:Request,env:TwitchEnv){
+ const config=configFor(req,env),raw=getCookie(req,"session");
+ return {digest:config&&raw?await hash(raw):"",client:config?.id||"",configured:!!config}
+}
 // One indexed read for requests whose board hasn't changed. The client revision
 // is a hint only. The current server session is verified on every request.
 export const SQL_TIME="CAST(round(COALESCE(unixepoch('subsec'),unixepoch())*1000) AS INTEGER)";
@@ -130,16 +135,20 @@ export async function auth(req:Request,db:Database,env:TwitchEnv){
   if(req.headers.get("sec-fetch-site")==="cross-site")return problem(403,"Sign in from the poll.");
   const browser=random(),issued=String(now);
   const state="v2"+issued+signature(config,browser,issued).toString("hex");
-  const returnToAdmin=url.searchParams.get("return")==="admin";
+  const target=url.searchParams.get("return");
+  const destination=target==="admin"?"destination":target==="quick"?"quick":null;
   const params=new URLSearchParams({client_id:config.id,redirect_uri:config.redirect,response_type:"code",scope:"openid",state});
-  return redirectTo(idHost+"authorize?"+params,[setCookie(req,"login",browser,600),...(returnToAdmin?[setCookie(req,"destination",browser,600)]:[])])
+  return redirectTo(idHost+"authorize?"+params,[setCookie(req,"login",browser,600),...(destination?[setCookie(req,destination,browser,600)]:[])])
  }
  if(url.pathname!==callback)return problem(404,"Unknown sign-in route.");
  const state=url.searchParams.get("state")||"", browser=getCookie(req,"login");
  const clear=setCookie(req,"login","",0);
- const failed=()=>redirectTo("/?auth=failed",[clear]);
+ const toQuick=!!browser&&getCookie(req,"quick")===browser;
+ const back=toQuick?"/quick":"/";
+ const pending=[clear,...(toQuick?[setCookie(req,"quick","",0)]:[])];
+ const failed=()=>redirectTo(back+"?auth=failed",pending);
  if(!await consume(db,config,state,browser,now))return failed();
- if(url.searchParams.has("error"))return redirectTo("/?auth=cancelled",[clear]);
+ if(url.searchParams.has("error"))return redirectTo(back+"?auth=cancelled",pending);
  const code=url.searchParams.get("code");
  if(!code||code.length>1024)return failed();
  try{
@@ -178,6 +187,6 @@ export async function auth(req:Request,db:Database,env:TwitchEnv){
   }
   await db.batch(writes);
   const toAdmin=getCookie(req,"destination")===browser;
-  return redirectTo(toAdmin?"/admin":"/",[clear,setCookie(req,"session",token,ttl),...(toAdmin?[setCookie(req,"destination","",0)]:[])])
+  return redirectTo(toAdmin?"/admin":back,[...pending,setCookie(req,"session",token,ttl),...(toAdmin?[setCookie(req,"destination","",0)]:[])])
  }catch{return failed()}
 }
