@@ -1,9 +1,11 @@
 import {connect,type Database} from "../db/libsql.mjs";
 import {auth,type TwitchEnv} from "./auth";
 import {admin} from "./admin-server";
+import {fourPoll} from "./four-poll";
+import {isManual} from "./manual-control";
 import {poll,reply,search} from "./server";
 
-type Settings=TwitchEnv & {YRG_TOURNAMENT?:string;YRG_OWNER_TWITCH_ID?:string;YRG_FROZEN_OPENING?:string;PUBLIC_ORIGIN?:string;TURSO_DATABASE_URL?:string;TURSO_AUTH_TOKEN?:string};
+type Settings=TwitchEnv & {YRG_FINAL_FOUR?:string;YRG_TOURNAMENT?:string;YRG_OWNER_TWITCH_ID?:string;YRG_FROZEN_OPENING?:string;PUBLIC_ORIGIN?:string;TURSO_DATABASE_URL?:string;TURSO_AUTH_TOKEN?:string};
 const privateHeaders={"Cache-Control":"private, no-store","CDN-Cache-Control":"no-store","Netlify-CDN-Cache-Control":"no-store","Referrer-Policy":"no-referrer"};
 export function noHead(){return new Response(null,{status:405,headers:privateHeaders})}
 export async function handle(raw:Request,env:Settings,existing?:Database):Promise<Response>{
@@ -30,7 +32,11 @@ export async function handle(raw:Request,env:Settings,existing?:Database):Promis
   if(route.pathname==="/api/search")response=await search(req);
   else{
    const db=existing??connect(env);
-   if(route.pathname==="/api/poll")response=await poll(req,db,env);
+   // A misconfigured opt-in must never route Final Four requests to the regular poll.
+   if(env.YRG_FINAL_FOUR==="1"&&!isManual(env)&&["/api/poll","/api/admin"].includes(route.pathname))
+    response=reply({error:"Final Four requires the completed manual tournament."},503);
+   else if(route.pathname==="/api/poll"&&env.YRG_FINAL_FOUR==="1")response=await fourPoll(req,db,env);
+   else if(route.pathname==="/api/poll")response=await poll(req,db,env);
    else if(route.pathname==="/api/admin")response=await admin(req,db,env);
    else if(route.pathname.startsWith("/api/auth/"))response=await auth(req,db,env);
    else return reply({error:"Unknown poll route."},404);
@@ -45,6 +51,7 @@ export async function handle(raw:Request,env:Settings,existing?:Database):Promis
 export function route(req:Request){
  return handle(req,{
   PUBLIC_ORIGIN:process.env.PUBLIC_ORIGIN,
+  YRG_FINAL_FOUR:process.env.YRG_FINAL_FOUR,
   YRG_TOURNAMENT:process.env.YRG_TOURNAMENT,
   YRG_OWNER_TWITCH_ID:process.env.YRG_OWNER_TWITCH_ID,
   YRG_FROZEN_OPENING:process.env.YRG_FROZEN_OPENING,

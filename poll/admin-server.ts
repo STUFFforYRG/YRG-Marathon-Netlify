@@ -1,3 +1,5 @@
+import {fourState} from "./final-four";
+import {fourCommand} from "./four-control";
 import type {Database,Input} from "../db/libsql.mjs";
 import {sessionSnapshot,fromSite,configFor,SQL_TIME} from "./auth";
 import {snapshot,qualifierCount} from "./scheduled-server";
@@ -43,8 +45,8 @@ async function read(req:Request,db:Database,env:Settings,s:Session,lookup:string
  // roster or control snapshot is returned to viewers.
  if(!s.control||!me||role==="voter")return respond(state);
  const {version,timers}=controlState(s);
- const snap=await snapshot(req,db,env,s);
- const {event}=await snap.view();
+ const four=s.four?fourState(s):null;
+ const event=four?four.event:(await (await snapshot(req,db,env,s)).view()).event;
  if(!event.manual)throw Error("Missing manual event");
  const extra:Pick<NonNullable<AdminState["control"]>,"admins"|"candidate">={};
  if(role==="owner"){
@@ -54,10 +56,10 @@ async function read(req:Request,db:Database,env:Settings,s:Session,lookup:string
   extra.candidate=results.find(p=>p.id===lookup)??null;
  }
  // Do not serve a stale privileged snapshot after a concurrent revoke/logout.
- const latest=await sessionSnapshot(req,db,env,"manual");
+ const latest=await sessionSnapshot(req,db,env,"manual",!!s.four);
  if(latest.account?.id!==me.id||getRole(latest,env)!==role)return deny("Sign in or check your access.",403);
- if(latest.control?.version!==version)return stale();
- state.control={version,event:event as NonNullable<AdminState["control"]>["event"],plan:timers.plan,
+ if(latest.control?.version!==version||latest.four?.version!==s.four?.version)return stale();
+ state.control=four?{...four.control,...extra}:{version,event:event as NonNullable<AdminState["control"]>["event"],plan:timers.plan,
   resettable:resetTarget(timers),rematch:timers.rematch,
   restartSeconds:event.status==="running"?restartLength(timers.windows.at(-1)):undefined,...extra};
  return respond(state);
@@ -72,6 +74,11 @@ async function write(req:Request,db:Database,env:Settings,s:Session){
  const cmd=await req.json().catch(()=>null) as Command|null;
  if(!cmd||typeof cmd!=="object"||Array.isArray(cmd))return invalid();
  if((cmd.action==="grant"||cmd.action==="revoke")&&role!=="owner")return deny("Owner access required.",403);
+ if(s.four&&cmd.action!=="grant"&&cmd.action!=="revoke"){
+  const error=await fourCommand(db,env,s,cmd);
+  if(error)return error;
+  return read(req,db,env,await sessionSnapshot(req,db,env,"manual",true),null);
+ }
  const {version,timers,phase}=controlState(s);
  if(!Number.isSafeInteger(cmd.version)||cmd.version!==version)return stale();
  const admins:string[]=JSON.parse(s.control.admins);
@@ -200,12 +207,12 @@ async function write(req:Request,db:Database,env:Settings,s:Session){
  }
  const [result]=await db.batch(writes);
  if(result.meta.changes!==1)return stale();
- const fresh=await sessionSnapshot(req,db,env,"manual");
+ const fresh=await sessionSnapshot(req,db,env,"manual",!!s.four);
  return read(req,db,env,fresh,null);
 }
 
 export async function admin(req:Request,db:Database,env:Settings){
- const s=await sessionSnapshot(req,db,env,isManual(env)?"manual":false);
+ const s=await sessionSnapshot(req,db,env,isManual(env)?"manual":false,env.YRG_FINAL_FOUR==="1"&&isManual(env));
  if(req.method==="GET")return read(req,db,env,s,new URL(req.url).searchParams.get("account"));
  if(req.method==="POST")return write(req,db,env,s);
  return deny("Use GET or POST.",405);

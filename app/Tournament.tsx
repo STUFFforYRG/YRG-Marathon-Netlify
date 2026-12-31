@@ -45,11 +45,43 @@ function Winner({event}:{event:EventState}){
   return <section id="battle-now" className="yrg-win" aria-labelledby="yrg-winner">
     {game&&<WinnerArt key={game.key} game={game}/>}
     <div>
-      <p className="yrg-eyebrow"><Trophy size={17} aria-hidden="true"/>{game?"Marathon winner":"Voting closed"}</p>
+      <p className="yrg-eyebrow"><Trophy size={17} aria-hidden="true"/>{game?(event.finalFour?"Final Four winner":"Marathon winner"):"Voting closed"}</p>
       <h2 id="yrg-winner">{game?.name||"No winner"}</h2>
-      {event.count>=16&&game&&opponent&&result?<p>Seed #{game.seed} · Final against {opponent.name} · {result.map(n=>numbers.format(n)).join("–")}{final?.tie?" · Won on tiebreak":""}</p>:
+      {event.finalFour&&game&&opponent&&result?<p>{final?.tie?
+        <>Tied {result.map(n=>numbers.format(n)).join("–")} against {opponent.name}. Won on the higher original seed (#{game.seed} over #{opponent.seed}).</>:
+        <>Won {result.map(n=>numbers.format(n)).join("–")} against {opponent.name}.</>}</p>:
+        event.count>=16&&game&&opponent&&result?<p>Seed #{game.seed} · Final against {opponent.name} · {result.map(n=>numbers.format(n)).join("–")}{final?.tie?" · Won on tiebreak":""}</p>:
         <p>{game?"Fewer than 16 games qualified. The leader in open voting won.":"No games had votes when voting closed."}</p>}
     </div>
+  </section>
+}
+
+function Faceoff({battle,showSeeds=false}:{battle:Battle;showSeeds?:boolean}){
+  if(!battle.left||!battle.right)return null;
+  return <div className="yrg-faceoff">
+    <div><WinnerArt key={battle.left.key} game={battle.left}/><strong>{showSeeds&&<small>Seed #{battle.left.seed}</small>}{battle.left.name}</strong></div>
+    <b>VS</b>
+    <div><WinnerArt key={battle.right.key} game={battle.right}/><strong>{showSeeds&&<small>Seed #{battle.right.seed}</small>}{battle.right.name}</strong></div>
+  </div>
+}
+
+const fourRound=(id:number)=>id===3?"Final":"Semifinal "+id;
+
+function FourWaiting({event,offline}:{event:EventState;offline:boolean}){
+  const next=event.next?event.battles[event.next-1]:null;
+  const previous=event.last?event.battles[event.last-1]:null;
+  return <section className="yrg-break" id="battle-now" aria-labelledby="yrg-event-name">
+    <p className="yrg-eyebrow" role="status">{offline?"Reconnecting":!next?"Waiting for pairings":"Up next"}</p>
+    <h2 id="yrg-event-name">{next?fourRound(next.id):"Final Four"}</h2>
+    {next?<Faceoff battle={next} showSeeds/>:<ul className="yrg-field" aria-label="Final Four games">
+      {event.seeds.map(game=><li key={game.key} data-key={game.key}>
+        <WinnerArt game={game}/><small>Seed #{game.seed}</small><strong>{game.name}</strong>
+      </li>)}
+    </ul>}
+    <p className="yrg-note">{!next?"The owner will choose the semifinal matchups. "+event.tieRule:<>
+      {previous?.winner&&<>{previous.winner.name} advances to the final{previous.tie?
+        " on the higher original seed (#"+previous.winner.seed+") after a "+previous.votes.map(n=>numbers.format(n)).join("–")+" tie":""}. </>}
+      Voting opens when the timer starts.</>}</p>
   </section>
 }
 
@@ -61,12 +93,7 @@ function Intermission({event,offline}:{event:EventState;offline:boolean}){
   return <section className="yrg-break" id="battle-now" aria-labelledby="yrg-event-name">
     <p className="yrg-eyebrow" role="status">{offline?"Reconnecting":first?"Waiting for open voting":id===0?"Open voting closed":id===1?"Open voting finished":"Battle "+pad(id-1)+" finished"}</p>
     <h2 id="yrg-event-name">{upcoming?"Up next · "+upcoming.round+" · Battle "+pad(id):first?"Pick Rage’s next marathon":"Waiting for more nominations"}</h2>
-    {upcoming?.left&&upcoming.right?
-      <div className="yrg-faceoff">
-       <div><WinnerArt game={upcoming.left}/><strong>{upcoming.left.name}</strong></div>
-       <b>VS</b>
-       <div><WinnerArt game={upcoming.right}/><strong>{upcoming.right.name}</strong></div>
-      </div>:null}
+    {upcoming&&<Faceoff battle={upcoming}/>}
     <p className="yrg-note">{first?"Voting will open here. The top 16 games make the bracket.":id===0?
       event.count+" of 16 games have votes. Your picks are saved while we wait for voting to reopen.":
       (previous?.winner?previous.winner.name+" advances. ":"")+"Waiting for the next battle to start."}</p>
@@ -74,6 +101,7 @@ function Intermission({event,offline}:{event:EventState;offline:boolean}){
 }
 
 export function EventHeading({event,now,offline}:Props&{offline:boolean}){
+  if(event.phase==="waiting"&&event.finalFour)return <FourWaiting event={event} offline={offline}/>;
   if(event.phase==="waiting")return <Intermission event={event} offline={offline}/>;
   if(event.phase==="finished")return <Winner event={event}/>;
   if(event.phase==="standby")return <section id="battle-now" className="yrg-clock" aria-live="polite">
@@ -89,7 +117,7 @@ export function EventHeading({event,now,offline}:Props&{offline:boolean}){
   const cutoff=event.ends;
   const waiting=now>=cutoff;
   const status=offline?"Reconnecting":"Updating results";
-  const stage=current?.round==="Final"?"Grand final":current?.round;
+  const stage=event.finalFour&&current?fourRound(current.id):current?.round==="Final"?"Grand final":current?.round;
   // Only this ballot has a deadline. Later starts and breaks are manual.
   const manualBattle=event.manual&&current;
   const later=current?event.battles.filter(b=>b.id>current.id&&b.round===current.round).length:0;
@@ -100,7 +128,7 @@ export function EventHeading({event,now,offline}:Props&{offline:boolean}){
     <div>
       {current&&<p className="yrg-eyebrow" aria-live="polite">
         <span className="yrg-led" aria-hidden="true"/>{manualBattle?
-          waiting?"Voting closed":offline?"Reconnecting":later?later+" more "+(later===1?"battle":"battles")+" in this round":"Last battle in this round":
+          waiting?"Voting closed":offline?"Reconnecting":event.finalFour?"Voting open":later?later+" more "+(later===1?"battle":"battles")+" in this round":"Last battle in this round":
           "Battle "+pad(current.id)+" of "+event.battles.length}
       </p>}
       {manualBattle?<div className="yrg-round-heading">
@@ -110,7 +138,7 @@ export function EventHeading({event,now,offline}:Props&{offline:boolean}){
            <Countdown now={now} end={cutoff} label={"Time left in battle "+manualBattle.id}/> left
          </span>}
       </div>:<h2 id="yrg-event-name">{stage||(event.extended?"Voting extended":before?"Open voting starts soon":"Open voting")}</h2>}
-      <p className="yrg-instructions">{manualBattle?(waiting?"Voting is closed.":offline?"Voting is unavailable until you reconnect.":"One vote per battle. Each battle starts manually."):instructions}{" "}
+      <p className="yrg-instructions">{manualBattle?(waiting?"Voting is closed.":offline?"Voting is unavailable until you reconnect.":event.finalFour?"One vote per battle. "+event.tieRule:"One vote per battle. Each battle starts manually."):instructions}{" "}
         <a href="#battle-schedule">{event.manual?"Bracket":"Schedule"} <ArrowDown size={13} aria-hidden="true"/></a>
       </p>
     </div>

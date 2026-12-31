@@ -37,11 +37,12 @@ function VoterStrip({avatars}:{avatars?:string[]}){
  </div>
 }
 function GameCard({game,rank,vote,busy,locked,signedIn,seed}:{game:Standing;rank:number;seed?:number;vote:(button:HTMLButtonElement)=>void;busy:boolean;locked:boolean;signedIn:boolean}){
- const top=!!seed||rank<=3;
+ const contender=!!seed;
+ const top=contender||rank<=3;
  const action=game.mine?"Voted. Undo vote for ": "Vote for ";
  const hint=locked?"Undo your current vote first.":!signedIn?"Sign in with Twitch to vote.":game.mine?"Undo vote":"Vote";
- return <li className={["entry",seed?"contender":top?"leader":"runner",game.mine?"voted":""].join(" ")} data-game={game.key} data-rank={rank} aria-label={(seed?"Seed "+seed:"Rank "+rank)+" · "+game.name} value={rank}
-   onClick={seed ? e=>{
+ return <li className={["entry",contender?"contender":top?"leader":"runner",game.mine?"voted":""].join(" ")} data-game={game.key} data-rank={rank} aria-label={(seed?"Seed "+seed:"Rank "+rank)+" · "+game.name} value={rank}
+   onClick={contender ? e=>{
     // The labeled Vote button is also the keyboard control for the whole card.
     if(busy||(e.target as Element).closest("button"))return;
     const button=e.currentTarget.querySelector<HTMLButtonElement>(".vote");
@@ -127,9 +128,9 @@ function Suggest({games,submit,busy,error,initial=""}:{games:Standing[];submit:(
   </form>
  </>
 }
-function Share(){
+function Share({archived}:{archived?:boolean}){
  const [copied,setCopied]=useState(false),[manual,setManual]=useState(false);
- const url=window.location.origin+window.location.pathname;
+ const url=window.location.origin+window.location.pathname+(archived?"?event=original":"");
  const field=useRef<HTMLInputElement>(null);
  async function copy(){
   try {await navigator.clipboard.writeText(url);setManual(false);setCopied(true)}
@@ -420,8 +421,12 @@ export default function Marathon(){
    </div>
   </div></header>
   <main className="wrap">
-   {manage&&user&&<div className="yrg-manage"><a href="/admin">{event?.manual&&event.next===0?"Set voting timer":"Manage tournament"}</a></div>}
-   {readOnly&&<p className="yrg-outage" role="status">Voting is temporarily disabled.</p>}
+   {event?.finalFour||event?.archived?<nav className="yrg-events" aria-label="Tournaments">
+     <a href="/" aria-current={event.finalFour?"page":undefined}>Final Four</a>
+     <a href="/?event=original" aria-current={event.archived?"page":undefined}>Original tournament</a>
+     {manage&&user&&<a className="yrg-controls-link" href="/admin">Manage Final Four</a>}
+   </nav>:manage&&user&&<div className="yrg-manage"><a href="/admin">{event?.manual&&event.next===0?"Set voting timer":"Manage tournament"}</a></div>}
+   {readOnly&&!event?.archived&&<p className="yrg-outage" role="status">Voting is temporarily disabled.</p>}
    {event&&<EventHeading event={event} now={now} offline={state==="down"}/>}
    {canBrowse&&<div className="actions">
     <div className="board-label">
@@ -462,7 +467,7 @@ export default function Marathon(){
    {!suggestions.length&&<p>No game on the board matches that search.</p>}</section>}
    <footer><span>{fmt.format(games.length)} {games.length===1?"game":"games"}</span><i/> <span>{count(total)}</span>{showJump&&<button type="button" className="jump" onClick={backToTop}>Back to top<ChevronUp size={15}/></button>}{filter&&<button type="button" onClick={clearSearch}>Clear search</button>}</footer>
    </>}
-   {event?.manual?<Bracket event={event} now={now} games={games} signedIn={!!user} busy={busy||lockedWindow} expired={expired} onPick={pick}/>:
+   {event?.manual?(event.finalFour&&!event.finalFour.paired?null:<Bracket event={event} now={now} games={games} signedIn={!!user} busy={busy||lockedWindow} expired={expired} onPick={pick}/>):
     event&&<EventSchedule event={event} now={now}/>}
   </main>
   {!!toast&&<div role="status" className="toast">{toast.item&&<div className="mini"><Picture key={toast.item.key} item={toast.item} small/></div>}<div>{toast.message}{toast.item&&<strong>{toast.item.name}</strong>}</div><button type="button" aria-label="Dismiss" onClick={()=>setToast(null)}><X size={17}/></button></div>}
@@ -481,7 +486,7 @@ export default function Marathon(){
         {configured?<><p>One vote per Twitch account on the current ballot. Your avatar appears under your pick. Undo to change it before voting closes.</p>
          <a className="twitch-link" href="/api/auth/twitch">Continue with Twitch</a></>:
          <p>{state==="starting"?"Checking sign-in…":state==="down"?"Waiting for the poll to reconnect…":"Twitch sign-in hasn’t been set up yet. You can still browse the games."}</p>}
-       </>:<Share/>}
+       </>:<Share archived={event?.archived}/>}
     </div>
    </>}
   </dialog>

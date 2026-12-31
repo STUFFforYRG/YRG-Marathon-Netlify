@@ -13,11 +13,11 @@ import "./admin.css";
 
 type Intent<T> = T extends unknown ? Omit<T,"version"> : never;
 type Run = (body:Intent<Command>,message:string)=>Promise<boolean>;
-type Props = {control:Control;disabled:boolean;run:Run};
+type Props = {control:Control;disabled:boolean;run:Run;isOwner:boolean};
 type Notice={text:string;error?:boolean};
 const rounds=["Round of 16","Quarterfinals","Semifinals","Final"];
-const index=(n:number)=>n<=8?0:n<=12?1:n<=14?2:3;
-const planned=(plan:Plan,n:number)=>n===0?0:plan.overrides[n]??plan.defaults[index(n)];
+const roundIndex=(plan:Plan,n:number)=>plan.defaults.length===2?(n<=2?0:1):n<=8?0:n<=12?1:n<=14?2:3;
+const planned=(plan:Plan,n:number)=>n===0?0:plan.overrides[n]??plan.defaults[roundIndex(plan,n)];
 const pad=(n:number)=>String(n).padStart(2,"0");
 function format(n:number){
  return (n>=3600?Math.floor(n/3600)+":":"")+pad(Math.floor(n/60)%60)+":"+pad(n%60);
@@ -59,14 +59,62 @@ function Profile({person}:{person:Person}){
   <div><strong>{person.name}</strong><div>Twitch ID <b>{person.id}</b></div></div>
  </div>;
 }
-function Team({game,points}:{game:Seed;points?:number}){
+function Cover({game}:{game:Seed}){
  const [i,advance]=useState(0);
  const src=sources(game,true)[i];
+ return src?<img src={asset(src)} referrerPolicy="no-referrer" onError={()=>advance(i+1)} alt=""/>:null;
+}
+function Team({game,points}:{game:Seed;points?:number}){
  return <div className="mc-team">
-   {src&&<img src={asset(src)} referrerPolicy="no-referrer" onError={()=>advance(i+1)} alt=""/>}
+   <Cover game={game}/>
    <div><small>Seed #{game.seed}</small><strong>{game.name}</strong></div>
    {points!==undefined&&<b>{points}<span className="sr-only"> votes</span></b>}
  </div>;
+}
+
+const fourRule="On any tie, including 0–0, the higher original seed wins (the smaller number).";
+function Pairings({control,disabled,run,isOwner,cancel}:Props&{cancel:()=>void}){
+ const {seeds,battles,finalFour}=control.event;
+ const [chosen,setChosen]=useState<string[]>([]);
+ const selected=chosen.map(key=>seeds.find(g=>g.key===key)!);
+ const others=seeds.filter(g=>!chosen.includes(g.key));
+ const complete=selected.length===2&&others.length===2;
+ const unchanged=finalFour?.paired&&complete&&[battles[0].left,battles[0].right].every(g=>g&&chosen.includes(g.key));
+ const first=useRef<HTMLButtonElement>(null);
+ useEffect(()=>{if(finalFour?.paired)first.current?.focus()},[finalFour?.paired]);
+ if(!isOwner)return <section className="mc-panel mc-main">
+   <h2 id="current-period" tabIndex={-1}>Waiting for pairings</h2>
+   <p>The owner picks the matchups. You can start the first timer once the pairings are saved.</p>
+ </section>;
+ return <section className="mc-panel mc-main mc-fixture" onKeyDown={e=>{
+   if(finalFour?.paired&&e.key==="Escape"&&!disabled){e.preventDefault();cancel()}
+ }}>
+  <h2 id="current-period" tabIndex={-1}>Choose the semifinals</h2>
+  <p id="pairing-help">Pick two games for semifinal 1. The other two play in semifinal 2. {fourRule}</p>
+  <div className="mc-choices" role="group" aria-label="Semifinal 1" aria-describedby="pairing-help">
+   {seeds.map((game,i)=>{
+     const picked=chosen.includes(game.key);
+     return <button type="button" key={game.key} data-game={game.key} className="mc-choice" ref={i===0?first:undefined}
+       disabled={disabled||(!picked&&complete)} aria-pressed={picked}
+       onClick={()=>setChosen(picked?chosen.filter(k=>k!==game.key):[...chosen,game.key])}>
+       <Cover game={game}/><span>#{game.seed} {game.name}</span>{picked&&<Check size={18} aria-hidden="true"/>}
+     </button>
+   })}
+  </div>
+  <div role="status" aria-atomic="true">
+   {complete?<div className="mc-pair-preview">
+     {[selected,others].map(([a,b],i)=><div key={i}>
+      <strong>Semifinal {i+1}</strong><p>{a.name} vs {b.name}</p>
+     </div>)}
+   </div>:<p>{chosen.length?"Choose one more game.":"No games selected."}</p>}
+  </div>
+  <p>{unchanged?"These pairings are already saved.":"Saving shows the bracket on the poll. Pairings lock when the first timer starts."}</p>
+  <div className="mc-row">
+   <button type="button" className="mc-primary" id="save-pairings" disabled={disabled||!complete||!!unchanged}
+    onClick={()=>run({action:"pair",keys:[chosen[0],chosen[1],others[0].key,others[1].key]},"Pairings saved. Voting is still closed.")}>Save pairings</button>
+   {finalFour?.paired&&<button type="button" disabled={disabled} onClick={cancel}>Cancel</button>}
+  </div>
+ </section>
 }
 
 // Keep confirmations next to the affected control. No hidden submit button
@@ -94,7 +142,8 @@ function Confirm({label,confirm,detail,account,disabled,commit}:{account:string;
 // control revision changes or the session goes offline, locks or expires.
 function RunningTools({control,run,disabled,adjust}:Props&{adjust:()=>void}){
  const {event,restartSeconds}=control;
- const match=event.match,scope=match===0?"open voting":"battle "+match;
+ const match=event.match;
+ const scope=match===0?"open voting":"battle "+match;
  const phrase=match===0?"RESET OPEN":"RESET BATTLE "+match;
  const canRestart=!!restartSeconds&&Number.isSafeInteger(restartSeconds)&&restartSeconds>0&&restartSeconds<=86400;
  const [intent,arm]=useState<"restart"|"resetVotes"|"close"|null>(null);
@@ -133,9 +182,9 @@ function RunningTools({control,run,disabled,adjust}:Props&{adjust:()=>void}){
     </div></>:
     <div className="mc-confirm mc-period-confirm">
      <p id="mc-effect" role="status">{clearing?
-       <>Permanently clear all votes and voter avatars for <strong>{scope}</strong>, including votes received before the reset takes effect? Everyone can vote again. The timer keeps running. {match===0?"The standings and projected bracket clear. Games return when voted for again.":"Qualifying votes and earlier results stay."} The regular poll is untouched. {match===0?"At least 16 different games need a vote each.":"At 0–0 the higher original seed wins."} Restart the timer first if voters need more time.</>:
+       <>Permanently clear all votes and voter avatars for <strong>{scope}</strong>, including votes received before the reset takes effect? Everyone can vote again. The timer keeps running. {event.finalFour?"Earlier battles and the previous tournament stay intact. "+fourRule:<>{match===0?"The standings and projected bracket clear. Games return when voted for again.":"Qualifying votes and earlier results stay."} The regular poll is untouched. {match===0?"At least 16 different games need a vote each.":"At 0-0 the higher original seed wins."}</>} Restart the timer first if voters need more time.</>:
        restarting?<><strong>Restart {scope} at {format(restartSeconds!)}?</strong> This replaces the remaining time. All votes stay. No other timer changes.</>:
-       <>Close {scope} now and keep the votes already cast?</>}</p>
+       <>Close {scope} now and keep the votes already cast?{event.finalFour&&" "+fourRule}</>}</p>
      {clearing&&<label className="mc-phrase">Type <strong>{phrase}</strong> to confirm
       <input value={typed} onChange={e=>type(e.target.value)} ref={field} type="text" autoComplete="off"
         aria-describedby="mc-effect" disabled={disabled} spellCheck={false} maxLength={40}/>
@@ -179,10 +228,10 @@ function BattleReset({control,run,disabled,battle:b}:Props&{battle:Battle}){
     disabled={disabled} aria-describedby={effect} onClick={()=>arm(true)}>Reset battle {b.id}</button>
   </div>:<div className="mc-confirm mc-period-confirm" role="group" aria-labelledby={effect}>
    <p id={effect}><strong>Reset battle {b.id} &middot; {matchup(b)}?</strong><br/>
-    {running?"The timer stops. ":b.id===15?"The champion is removed. ":"The winner loses this spot in the next round. "}
+    {running?"The timer stops. ":b.round==="Final"?"The champion is removed. ":"The winner loses this spot in the next round. "}
     This permanently clears the result, avatars and all votes for this battle, including votes received before confirmation takes effect.
-    {" "}The same two games return at 0&ndash;0. Everyone can vote again once you press Start timer.
-    {" "}Qualifying votes, earlier battles and the regular poll stay intact.</p>
+    The same two games return at 0–0. Everyone can vote again once you press Start timer.
+    {" "}{control.event.finalFour?"Earlier ballots and the previous tournament stay intact.":"Qualifying votes, earlier battles and the regular poll stay intact."}</p>
    <label className="mc-phrase">Type <strong>{phrase}</strong> to confirm
     <input ref={field} id="rematch-confirm" type="text" autoComplete="off" spellCheck={false} disabled={disabled}
      aria-describedby={effect} maxLength={32} value={typed} onChange={e=>type(e.target.value)}/>
@@ -195,8 +244,16 @@ function BattleReset({control,run,disabled,battle:b}:Props&{battle:Battle}){
   </div>}
  </div>
 }
-function ActivePanel({control,run,disabled,now}:{now:number}&Props){
+function ActivePanel({control,run,disabled,now,isOwner}:{now:number}&Props){
  const {event,plan}=control;
+ const four=event.finalFour;
+ const [editingPairs,editPairs]=useState(false);
+ const reselect=useRef<HTMLButtonElement>(null);
+ const returnToPairing=useRef(false);
+ function cancelPairs(){returnToPairing.current=true;editPairs(false)}
+ useEffect(()=>{if(!editingPairs&&reselect.current&&returnToPairing.current){
+   reselect.current.focus();returnToPairing.current=false;
+ }},[editingPairs]);
  const running=event.status==="running",done=event.status==="finished";
  const id=running?event.match:event.next;
  const battle=id&&id>0?event.battles[id-1]:undefined;
@@ -215,10 +272,13 @@ function ActivePanel({control,run,disabled,now}:{now:number}&Props){
  },[edit]);
  const [duration,setDuration]=useState(()=>!running&&id===0?{min:"",sec:""}:parts(running?Math.max(1,remaining):planned(plan,id??0)));
  const total=seconds(duration);
- const numbers=event.count+" "+(event.count===1?"game":"games")+" nominated";
+ if(four&&(!four.paired||editingPairs&&!four.locked&&isOwner))return <Pairings control={control} run={run} isOwner={isOwner} disabled={disabled} cancel={cancelPairs}/>;
+ const numbers=four?"Final Four":event.count+" "+(event.count===1?"game":"games")+" nominated";
  const opening=id===0;
  const start="Start timer";
- const title=done?"Tournament finished":opening?"Open voting":(battle?.round||"Tournament")+" · Battle "+id+" of 15";
+ const title=done?"Tournament finished":opening?"Open voting":four?
+   (id===3?"Final":"Semifinal "+id):
+   (battle?.round||"Tournament")+" · Battle "+id+" of 15";
  const label=running?"Time remaining":opening?"Voting duration":"Battle "+id+" duration";
  const locked=disabled||(running&&remaining===0);
  const previous=event.last>0?event.battles[event.last-1]:null;
@@ -228,19 +288,26 @@ function ActivePanel({control,run,disabled,now}:{now:number}&Props){
    <span className="mc-muted">{numbers}</span>
   </div>
   <h2 id="current-period" tabIndex={-1}>{title}</h2>
-  {done?<>{event.champion?<Team game={event.champion}/>:<p>No winner.</p>}</>:<>
+  {done?<>{event.champion?<Team game={event.champion}/>:<p>No winner.</p>}
+    {four&&previous?.tie&&<p>Final tied {previous.votes.join("–")}. The higher original seed won.</p>}</>:<>
     {running&&remaining>0?<div role="timer" aria-label={opening?"Time left in open voting":"Time left in battle "+id} aria-live="off" className={"mc-count"+(remaining<=60?" urgent":"")}>{format(remaining)}</div>:
-     previous?.winner?<p><strong>{previous.winner.name}</strong> won battle {previous.id}{previous.tie?" on the original seed tiebreak":""}.</p>:null}
+     previous?.winner?<p><strong>{previous.winner.name}</strong> won battle {previous.id}{previous.tie&&!four?" on the original seed tiebreak":""}.{previous.tie&&four&&" Seed #"+previous.winner.seed+" advanced on a "+previous.votes.join("–")+" tie."}</p>:null}
     {battle?.left&&battle.right&&<div className="mc-teams">
       <Team key={battle.left.key} game={battle.left} points={running?battle.votes[0]:undefined}/>
       <Team key={battle.right.key} game={battle.right} points={running?battle.votes[1]:undefined}/>
     </div>}
+    {four&&!four.locked&&isOwner&&<div className="mc-row mc-fixture-edit">
+     <button id="change-pairings" type="button" ref={reselect} disabled={disabled}
+      onClick={()=>editPairs(true)}>Change pairings</button>
+     <p>The first start locks both matchups.</p>
+    </div>}
     {opening&&<p>{running?"Only games with votes qualify. At least 16 are needed.":event.last===0?
       "Voting closed. Reopen to collect "+Math.max(0,16-event.count)+" more games with votes. All votes carry over.":
       "Chat gets one vote per Twitch account. Nominating a game counts as that vote."}</p>}
-    {control.rematch===id?<p role="status"><strong>Rematch ready.</strong> Votes are cleared. Choose a duration and press Start timer to reopen battle {id}.</p>:id===1&&!running&&<p>The top 16 are locked in. Start battle 1 when chat is ready.</p>}
+    {four&&<p>{fourRule}</p>}
+    {control.rematch===id?<p role="status"><strong>Rematch ready.</strong> Votes are cleared. Choose a duration and press Start timer to reopen battle {id}.</p>:!four&&id===1&&!running&&<p>The top 16 are locked in. Start battle 1 when chat is ready.</p>}
     {running&&!edit?<RunningTools key={[control.version,locked,event.ballot].join("-")}
-      control={control} run={run} disabled={locked}
+      control={control} run={run} disabled={locked} isOwner={isOwner}
       adjust={()=>{setDuration(parts(Math.min(86400,Math.max(1,remaining))));toggle(true)}}/>:id!==null&&<div className="mc-editor" onKeyDown={e=>{
        if(edit&&e.key==="Escape"&&!e.nativeEvent.isComposing){e.preventDefault();abandon()}
      }}>
@@ -257,12 +324,13 @@ function ActivePanel({control,run,disabled,now}:{now:number}&Props){
       {opening&&!running&&!duration.min&&!duration.sec?<p>Set the duration, then press {start} to {event.last===0?"reopen":"start"} open voting.</p>:
        !total?null:
        <p>{running?"This replaces the time left when the server accepts the change. Votes stay in place.":
+        four?"Voting lasts "+format(total)+". "+(id===3?"The winner takes the Final Four.":"The next battle starts manually."):
         "Start timer "+(opening?(event.last===0?"reopens voting":"opens voting"):"starts battle "+id)+" for "+format(total)+". At zero, voting closes. "+(id===15?"The winner is shown on the poll.":"The next battle waits for an admin.")}</p>}
     </div>}
   </>}
   {control.resettable!==undefined&&!edit&&<BattleReset
     key={[control.version,event.status,locked].join("-")}
-    control={control} run={run} disabled={locked} battle={event.battles[control.resettable-1]}/>}
+    control={control} run={run} disabled={locked} isOwner={isOwner} battle={event.battles[control.resettable-1]}/>}
  </section>
 }
 function DefaultPanel({control,run,disabled}:Props){
@@ -270,13 +338,14 @@ function DefaultPanel({control,run,disabled}:Props){
  const [times,setTimes]=useState(()=>plan.defaults.map(parts));
  // A round can lock while another admin starts its last match. Never
  // validate or submit a stale draft from a row the user can no longer edit.
- const frozen=(i:number)=>[8,12,14,15][i]<=event.last;
+ const headings=event.finalFour?rounds.slice(2):rounds;
+ const frozen=(i:number)=>(event.finalFour?[2,3]:[8,12,14,15])[i]<=event.last;
  const current=times.map((time,i)=>frozen(i)?parts(plan.defaults[i]):time);
  const draft=current.map(seconds);
  const changed=draft.some((n,i)=>n!==plan.defaults[i]);
  return <section className="mc-panel mc-rounds"><h2 id="round-defaults" tabIndex={-1}>Round defaults</h2>
    <p>Time per battle. Saved changes apply to upcoming battles without custom timers.</p>
-   {rounds.map((name,i)=><div className="mc-round" key={name}>
+   {headings.map((name,i)=><div className="mc-round" key={name}>
      <strong>{name}</strong>
      <DurationFields label={name} value={current[i]} disabled={disabled||frozen(i)}
        onChange={time=>setTimes(old=>old.map((v,k)=>k===i?time:v))}/>
@@ -288,8 +357,9 @@ function DefaultPanel({control,run,disabled}:Props){
  </section>;
 }
 
-const matchup=(b:Battle)=>[b.left,b.right].map((game,i)=>game?.name||
- (b.id<=8?"Seed "+b.source[i]:"Winner of "+b.source[i])).join(" vs ");
+const matchup=(b:Battle)=>!b.left&&!b.right&&b.round==="Semifinal"&&b.id<=2?"Waiting for pairings":
+ [b.left,b.right].map((game,i)=>game?.name||
+ (b.round==="Round of 16"?"Seed "+b.source[i]:"Winner of "+b.source[i])).join(" vs ");
 function BattleLine({battle:b,control,disabled,run}:Props&{battle:Battle}){
  const {event,plan}=control;
  const [editing,edit]=useState(false);
@@ -320,13 +390,13 @@ function BattleLine({battle:b,control,disabled,run}:Props&{battle:Battle}){
    <div className="mc-slot">
      <b className="mc-num">{pad(b.id)}</b>
      <div className="mc-pair"><strong>{matchup(b)}</strong>
-      <small>{b.round} {b.winner?" · "+b.winner.name+" won":active?" · Running":closed?" · Closed":next?" · Up next":""}</small>
+      <small>{b.round} {b.winner?" · "+b.winner.name+" won"+(b.tie&&event.finalFour?" on seed #"+b.winner.seed:""):active?" · Running":closed?" · Closed":next?" · Up next":""}</small>
      </div>
      <div className="mc-slot-time">
-       {closed||active?<span>{b.votes[0]} – {b.votes[1]}<span className="sr-only"> votes</span></span>:
+       {closed||active?<span>{b.votes[0]} - {b.votes[1]}<span className="sr-only"> votes</span></span>:
         <><span>{format(n)}</span><small>{custom?"Custom":"Default"}</small></>}
      </div>
-     {closed||active?<span className="mc-locked">{active?"Live":b.tie?"Tiebreak":"Final"}</span>:
+     {closed||active?<span className="mc-locked">{active?"Live":b.tie&&!event.finalFour?"Tiebreak":"Final"}</span>:
       <button type="button" ref={trigger} id={"edit-battle-"+b.id} disabled={disabled} aria-expanded={editing} aria-controls={editing?"editor-"+b.id:undefined} aria-label={(editing?"Cancel editing ":"Edit ")+label+" timer"}
        onClick={()=>{if(editing)cancel();else{setDraft(parts(n));edit(true)}}}>{editing?"Cancel":"Edit"}</button>}
    </div>
@@ -334,7 +404,7 @@ function BattleLine({battle:b,control,disabled,run}:Props&{battle:Battle}){
      <div className="mc-row">
        <DurationFields focusFirst label={label+" custom timer"} value={draft} onChange={setDraft} disabled={disabled}/>
        <button type="button" className="mc-primary" aria-label={"Save timer for "+label} disabled={disabled||!seconds(draft)||custom&&seconds(draft)===n} onClick={()=>save(seconds(draft))}>Save timer</button>
-       {custom&&<button type="button" aria-label={"Use default "+format(plan.defaults[index(b.id)])+" for "+label} disabled={disabled} onClick={()=>save(null)}>Use default · {format(plan.defaults[index(b.id)])}</button>}
+       {custom&&<button type="button" aria-label={"Use default "+format(plan.defaults[roundIndex(plan,b.id)])+" for "+label} disabled={disabled} onClick={()=>save(null)}>Use default · {format(plan.defaults[roundIndex(plan,b.id)])}</button>}
      </div>
    </div>}
  </li>;
@@ -363,6 +433,7 @@ function AccessPanel({control,owner,run,disabled,refresh}:Props&{owner:Person;re
   <div>
    <h2><ShieldCheck size={20}/>Manage admins</h2>
    <p>Admins can start and restart timers, close voting, clear current votes and reset the latest battle. Only you can grant or revoke access.</p>
+   {control.event.finalFour&&<p>Only you can set the semifinal pairings.</p>}
    <p>Ask them to sign in at <strong>/admin</strong> and send their numeric Twitch ID.</p>
    <form className="mc-search" onSubmit={e=>{e.preventDefault();void lookup()}}>
     <input placeholder="Twitch ID" aria-label="Twitch ID to verify" type="text" inputMode="numeric" autoComplete="off"
@@ -474,7 +545,9 @@ export default function AdminPage(){
    const initiator=document.activeElement;
    busy.current=true;generation.current++;setSaving(true);notify(null);
    try{
-    const next=await sendAdmin({...body,version:control.version});
+    const access=body.action==="grant"||body.action==="revoke";
+    const next=await sendAdmin({...body,...(control.event.finalFour&&!access?{event:"final-four" as const}:{}),
+      version:access?control.accessVersion??control.version:control.version});
     apply(next);
     if(next.control&&(body.action==="resetBattle"||document.activeElement===initiator||document.activeElement===document.body)){
       focusNext.current=body.action==="override"?"edit-battle-"+body.match:
@@ -498,7 +571,7 @@ export default function AdminPage(){
  const role=data?.role;
  const canRun=role==="admin"||role==="owner";
  const disabled=saving||offline||!!(ends&&now>=ends&&control?.event.status==="running");
- const props=control?{control,disabled,run}:null;
+ const props=control?{control,disabled,run,isOwner:role==="owner"}:null;
  const event=control?.event;
  const next=event?.next??0;
  if(blocked)return <AddressNotice retry={()=>void refresh()}/>;
@@ -523,17 +596,18 @@ export default function AdminPage(){
      </section>:!data&&!offline?<p className="mc-loading" role="status">Checking your Twitch session…</p>:null}
     {data&&me&&canRun&&props&&event&&<div key={me.id}>
      <div className="mc-topline">
-      <div className="heading"><h2>Tournament controls</h2></div>
+      <div className="heading"><h2>{event.finalFour?"Final Four controls":"Tournament controls"}</h2></div>
       <nav aria-label="Tournament controls"><a href="#battle-times">Battle timers</a>{role==="owner"&&<a href="#admin-access">Admins</a>}</nav>
      </div>
      <div className={"mc-grid"+(event.status==="finished"?" mc-done":"")}>
-      <ActivePanel {...props} now={now} key={[event.last,event.match,event.ends,event.next,planned(props.control.plan,next)].join("-")}/>
+      <ActivePanel {...props} now={now} key={[event.last,event.match,event.ends,event.next,planned(props.control.plan,next),
+       event.finalFour&&[role,event.finalFour.locked,event.battles[0].left?.key,event.battles[0].right?.key].join("/")].join("-")}/>
       {event.status!=="finished"&&<DefaultPanel {...props} key={props.control.plan.defaults.join("-")}/>}
      </div>
      {role==="owner"&&<div id="admin-access" tabIndex={-1}><AccessPanel {...props} owner={me} refresh={refresh}/></div>}
      <section className="mc-panel mc-history" id="battle-times" tabIndex={-1}>
        <h2>Battle timers</h2>
-       {event.last<15&&<p>Set the time for any upcoming battle. Each one starts by hand.</p>}
+       {event.last<event.battles.length&&<p>Set the time for any upcoming battle. Each one starts by hand.</p>}
        <ol>{event.battles.map(b=><BattleLine {...props} battle={b}
          key={[b.id,planned(props.control.plan,b.id),props.control.plan.overrides[b.id]??"default"].join("-")}/>)}</ol>
      </section>

@@ -13,7 +13,8 @@ import {connect} from "../db/libsql.mjs";
 
 const dir=join(import.meta.dirname,"..");
 assert(existsSync(join(dir,".next/BUILD_ID")),"Build with npm run build first");
-const manual=process.argv.includes("--manual");
+delete process.env.YRG_FINAL_FOUR;
+const manual=process.argv.includes("--manual")||process.argv.includes("--four");
 const tournament=process.argv.includes("--tournament");
 // A late launch on Dec 26 at 8:07 PM Eastern leaves 173 minutes for battles.
 const openAt=Date.parse("2026-12-26T20:07:00-05:00");
@@ -207,6 +208,76 @@ async function checkManual(guest,alice,other,bob){
   assert.equal(done.event.battles[id-1].winner.key,b.right.key);
   assert.equal((await cast(bob,e,b.right,"remove")).status,409);
   if(id===15)assert.equal(done.event.champion.key,b.right.key);
+ }
+ if(process.argv.includes("--four")){
+  // Check the same HTTP handlers and rendered assets across a mode switch.
+  const prior=await alice.poll();
+  assert.equal(prior.event.status,"finished");
+  const original=JSON.stringify(prior.event);
+  const before=stats.requests;
+  const db=fixture.db;
+  db.exec(readFileSync(join(dir,"db","final-four.sql"),"utf8"));
+  process.env.YRG_FINAL_FOUR="1";
+  const read=async c=>(await own(c)).control;
+  let f=await read(alice);
+  assert.equal(f.event.finalFour.paired,false);
+  const act=async (c,cmd)=>f=await post(c,{event:"final-four",...cmd},f.version);
+  const deny=async(c,cmd,code)=>assert.equal((await c.post(path,{version:f.version,event:"final-four",...cmd})).status,code);
+  const draw={action:"pair",keys:[3,1,0,2].map(i=>f.event.seeds[i].key)};
+  await deny(bob,draw,403);
+  await act(alice,draw);
+  assert.equal((await alice.post(path,{action:"resetBattle",match:15,status:"finished",confirm:"REMATCH 15",version:f.accessVersion})).status,409);
+  const unseen=await guest.poll();
+  assert.equal((await guest.get("/api/poll",{"x-yrg-revision":unseen.revision})).status,204);
+  assert.equal((await guest.get("/api/poll?event=original",{"x-yrg-revision":unseen.revision})).status,200);
+  for(const match of [1,2,3]){
+   assert.equal(f.event.next,match);
+   await act(alice,{action:"start",match,seconds:32});
+   let e=f.event,b=e.battles[match-1];
+   assert.equal((await cast(guest,e,b.left)).status,401);
+   const votes=await Promise.all([cast(alice,e,b.right),cast(other,e,b.left)]);
+   assert.deepEqual(votes.map(r=>r.status).sort(),[200,409]);
+   const mine=(await other.poll()).games.find(g=>g.mine);
+   assert.equal((await cast(alice,e,mine,"remove")).status,200);
+   assert.equal((await cast(bob,e,b.left)).status,200);
+   if(match===1){
+    assert.equal((await cast(alice,e,b.right)).status,200);
+    await act(alice,{action:"close",match});
+    const decided=f.event.battles[0];
+    assert.deepEqual(decided.votes,[1,1]);
+    assert.equal(decided.winner.seed,2);
+    assert.equal(f.event.next,2);
+    assert.equal(f.event.ends,0);
+    await deny(alice,{action:"tiebreak",match,seconds:10},400);
+    await deny(alice,{action:"start",match,seconds:10},409);
+    assert.equal((await cast(other,e,b.right)).status,409);
+    await act(alice,{action:"resetBattle",match,status:"waiting",confirm:"REMATCH 1"});
+    assert.equal(f.event.next,1);
+    assert.equal(f.event.battles[0].winner,null);
+    await act(alice,{action:"start",match,seconds:10});
+    assert.equal((await cast(other,e,b.left)).status,409);
+    // The replay expires scoreless. Arkham (#2) again beats Skyrim (#10).
+   }
+   if(match===3)assert.equal((await cast(alice,e,b.right)).status,200);
+   const current=await guest.poll();
+   eventClock=f.event.ends;
+   const closed=await guest.get("/api/poll",{"x-yrg-revision":current.revision});
+   assert.equal(closed.status,200);
+   const result=(await closed.json()).event.battles[match-1];
+   assert.deepEqual(result.votes,match===1?[0,0]:match===2?[1,0]:[1,1]);
+   assert.equal(result.tie,match!==2);
+   assert.equal(result.winner.seed,match===2?5:2);
+   f=await read(alice);
+   assert.equal(f.event.status,match===3?"finished":"waiting");
+   assert.equal(f.event.ends,0);
+  }
+  assert.equal(f.event.champion.key,draw.keys[1]);
+  const {archived,...old}=(await (await guest.get("/api/poll?event=original")).json()).event;
+  assert.equal(archived,true);
+  assert.equal(JSON.stringify(old),original);
+  delete process.env.YRG_FINAL_FOUR;
+  assert.equal(JSON.stringify((await guest.poll()).event),original);
+  Object.assign(stats,{finalFour:true,extraRequests:stats.requests-before,archived:true,higherSeedOnTies:true,resetAfterTie:true});
  }
  assert.equal(mock.calls.unexpected,0);
  assert.equal(mock.issues.length,0);
