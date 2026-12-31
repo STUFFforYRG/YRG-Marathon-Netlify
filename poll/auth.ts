@@ -71,10 +71,10 @@ export function fromSite(req:Request){
 // One indexed read for requests whose board hasn't changed. The client revision
 // is a hint only. The current server session is verified on every request.
 export const SQL_TIME="CAST(round(COALESCE(unixepoch('subsec'),unixepoch())*1000) AS INTEGER)";
-export async function sessionSnapshot(req:Request,db:Database,env:TwitchEnv,scheduled:boolean|"manual"=false){
+export async function sessionSnapshot(req:Request,db:Database,env:TwitchEnv,scheduled:boolean|"manual"=false,four=false){
  const config=configFor(req,env), raw=getCookie(req,"session");
  const digest=config&&raw?await hash(raw):"";
- type Snapshot={captured_ms?:number|null;prior_opens?:number|null;prior_ready?:number|null;
+ type Snapshot={fourVersion?:number;fourSettings?:string;fourRounds?:string;captured_ms?:number|null;prior_opens?:number|null;prior_ready?:number|null;
   version?:number;timers?:string|null;admins?:string;serverNow:number;opens:number|null;ready:number|null;revision:string;id:string|null;name:string|null;avatar:string|null};
  const manual=scheduled==="manual";
  const timing=manual?`${SQL_TIME} AS serverNow,
@@ -84,7 +84,14 @@ export async function sessionSnapshot(req:Request,db:Database,env:TwitchEnv,sche
    (SELECT ready_ms FROM yrg26_clock WHERE singleton=1) AS ready,
    (SELECT opens_ms FROM yrg26_schedule WHERE singleton=1) AS opens`:
    "0 AS serverNow,NULL AS ready,NULL AS opens";
- const res=await db.prepare(`SELECT ${timing},r.revision,p.id,p.name,p.avatar FROM poll_revision r
+ // Opt-in, server-selected projection. Reuses the existing session read and
+ // never joins the historical standings or scans the live vote list.
+ const extra=four?`,f.version AS fourVersion,f.settings AS fourSettings,
+   (SELECT json_group_array(json_object('id',id,'match',match_no,'start',start_ms,'end',end_ms,
+     'seconds',seconds,'token',token,'revision',revision,'votes',json_array(score0,score1)))
+    FROM yrg_four_round WHERE retired=0) AS fourRounds`:"";
+ const res=await db.prepare(`SELECT ${timing},r.revision,p.id,p.name,p.avatar${extra} FROM poll_revision r
+  ${four?"JOIN yrg_four f ON f.singleton=r.singleton":""}
   ${manual?"LEFT JOIN yrg_manual m ON m.singleton=r.singleton":""}
   LEFT JOIN auth_sessions s ON s.digest=? AND s.client=? AND s.expires>${manual?SQL_TIME:"?"}
   LEFT JOIN twitch_profiles p ON p.id=s.user_id WHERE r.singleton=1`)
@@ -94,7 +101,8 @@ export async function sessionSnapshot(req:Request,db:Database,env:TwitchEnv,sche
  const account=row.id&&row.name&&row.avatar?{id:row.id,name:row.name,avatar:row.avatar}:null;
  // Include session identity to avoid keeping another account's active checkmark.
  const revision=await hash(JSON.stringify(["positive-standings-v1",row.revision,!!config,account?digest:"guest"]));
- return {account,revision,digest,client:config?.id||"",control:manual&&row.captured_ms?{captured:row.captured_ms,version:row.version!,timers:row.timers,admins:row.admins!}:null,opens:row.opens,ready:row.ready,serverNow:row.serverNow}
+ return {four:four?{version:row.fourVersion!,settings:row.fourSettings!,rounds:row.fourRounds!}:undefined,
+  account,revision,digest,client:config?.id||"",control:manual&&row.captured_ms?{captured:row.captured_ms,version:row.version!,timers:row.timers,admins:row.admins!}:null,opens:row.opens,ready:row.ready,serverNow:row.serverNow}
 }
 async function getJSON(url:string,init:RequestInit){
  const res=await fetch(url,{...init,redirect:"error",cache:"no-store",signal:AbortSignal.timeout(8000)});

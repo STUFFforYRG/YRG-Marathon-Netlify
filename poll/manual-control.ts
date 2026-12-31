@@ -2,7 +2,7 @@ import {adopt,manualPhase,type Timers} from "./manual";
 import type {AdminState} from "./manual-types";
 import type {TwitchEnv,sessionSnapshot} from "./auth";
 
-export type Settings=TwitchEnv&{YRG_TOURNAMENT?:string;YRG_OWNER_TWITCH_ID?:string;YRG_FROZEN_OPENING?:string};
+export type Settings=TwitchEnv&{YRG_FINAL_FOUR?:string;YRG_TOURNAMENT?:string;YRG_OWNER_TWITCH_ID?:string;YRG_FROZEN_OPENING?:string};
 export type Session=Awaited<ReturnType<typeof sessionSnapshot>>;
 export const isManual=(env:Settings)=>env.YRG_TOURNAMENT==="handoff"||env.YRG_TOURNAMENT==="manual"||env.YRG_TOURNAMENT==="manual-readonly";
 export const validId=(id:unknown):id is string=>typeof id==="string"&&/^[1-9][0-9]{0,31}$/.test(id);

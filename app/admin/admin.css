@@ -189,3 +189,19 @@
  .mc-slot-time{flex-wrap:wrap;gap:2px 8px}
  .mc .mc-count{font-size:clamp(2rem,10.8vw,2.7rem)}
 }
+
+/* The owner fills semifinal 1. Both matchups are shown before saving. */
+.mc .mc-fixture h2{margin-top:0}
+.mc-choices{display:grid;gap:7px;margin-block:16px}
+.mc button.mc-choice{justify-content:flex-start;gap:12px;padding:6px 10px 6px 6px;text-align:left;line-height:1.3}
+.mc .mc-choice img{width:clamp(52px,8vw,84px);aspect-ratio:16/9;object-fit:cover;border-radius:3px}
+.mc .mc-choice span{min-width:0}
+.mc .mc-choice svg{flex:none;margin-left:auto;color:var(--ac-green)}
+.mc button.mc-choice[aria-pressed=true]{border-color:var(--ac-green);background:#14281f}
+.mc button.mc-choice[aria-pressed=true]:hover{background:#1d392b;border-color:#7cf4af}
+.mc .mc-choice:disabled{opacity:.68}
+.mc-pair-preview{display:grid;gap:10px;margin-bottom:12px;overflow-wrap:anywhere}
+.mc-pair-preview strong{color:var(--ac-green);font-size:.89rem}
+.mc-fixture>.mc-row,.mc-fixture-edit{margin-top:14px}
+.mc-fixture-edit p{flex:1 1 170px}
+.mc-fixture>p:last-of-type{margin-top:8px}

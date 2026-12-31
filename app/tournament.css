@@ -239,3 +239,44 @@ button.bt-side:focus-visible{outline:2px solid white;outline-offset:-2px}
  .yrg-battle-time{font-size:.8rem;gap:4px}
  .yrg-battle-time .yrg-time{font-size:clamp(1.35rem,6vw,1.85rem)}
 }
+
+/* The new event starts with four entrants, before the owner sets any pairs. */
+.yrg-events{display:flex;align-items:center;flex-wrap:wrap;gap:0 20px;border-bottom:1px solid var(--line)}
+.yrg-events a{display:inline-flex;align-items:center;min-height:46px;font-weight:650;font-size:.88rem;color:#bbbbc3;text-decoration:none}
+.yrg-events a[aria-current]{color:white;box-shadow:inset 0 -2px var(--red)}
+.yrg-events a:hover{color:white}
+.yrg-events a:focus-visible{outline:2px solid white;outline-offset:2px}
+.yrg-controls-link{margin-left:auto}
+.yrg-field{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin:20px 0 16px;padding:0;list-style:none}
+.yrg-field li{min-width:0;overflow:hidden;border-radius:6px;border:1px solid #36363d;background:#16161b}
+.yrg-field img{display:block;width:100%;aspect-ratio:16/9;border-radius:0}
+.yrg-field small,.yrg-faceoff small{display:block;font-size:.78rem;color:#d0d0d5;font-weight:650;letter-spacing:0}
+.yrg-field small{padding:10px 12px 0;margin-bottom:-5px}
+.yrg-faceoff small{margin-bottom:4px;color:#fff}
+.yrg-field strong{display:block;font-size:clamp(1rem,1.6vw,1.25rem);line-height:1.2;letter-spacing:-.02em;overflow-wrap:anywhere;padding:12px}
+.bt-four .bt-nav,.bt-four .bt-tree{grid-template-columns:repeat(2,minmax(0,1fr))}
+.bt-four .bt-round ol{height:calc(2 * var(--track))}
+.bt-four .bt-winner{position:static;margin-top:8px;grid-template-columns:auto minmax(0,1fr);align-items:center}
+.bt-four .bt-winner>span:first-child{grid-column:1/-1}
+.bt-four .bt-winner .bt-art{width:66px}
+@media(min-width:1081px){
+ .bt-four{--track:196px;--lane:50px}
+ .bt-four .bt-head{height:28px;padding-inline:14px;font-size:.74rem}
+ .bt-four .bt-side{height:70px;padding-inline:12px;gap:12px;font-size:1rem}
+ .bt-four .bt-side .bt-art{width:80px;height:46px}
+ .bt-four .bt-action{font-size:.78rem}
+ .bt-four .bt-pts{font-size:1rem}
+}
+@media(max-width:1080px){
+ .bt-four.bt-wide .bt-tree{grid-template-columns:repeat(2,minmax(270px,1fr))}
+}
+@media(max-width:820px){
+ .yrg-field{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+ .yrg-field strong{padding:10px}
+}
+@media(max-width:500px){
+ .yrg-events{column-gap:14px}
+ .yrg-events a{font-size:.8rem}
+ .yrg-field{gap:8px}
+ .yrg-field strong{font-size:.94rem;padding:9px}
+}

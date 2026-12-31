@@ -7,7 +7,8 @@ export const asset=(src:string)=>src;
 let previous:(PollState&{revision?:string})|undefined;
 export async function ballot(game?:Choice,remove=false,match?:number,ballotId?:string):Promise<PollState>{
  if(game)previous=undefined;
- const res=await fetch("/api/poll",{method:game?"POST":"GET",credentials:"same-origin",
+ const archive=typeof window!=="undefined"&&new URLSearchParams(window.location?.search||"").get("event")==="original";
+ const res=await fetch(archive?"/api/poll?event=original":"/api/poll",{method:game?"POST":"GET",credentials:"same-origin",
   headers:game?{"Content-Type":"application/json"}:previous?.revision?{"X-YRG-Revision":previous.revision}:{},
   body:game?JSON.stringify({match,ballot:ballotId,key:game.key,action:remove?"remove":"add",name:game.name,art:game.art,steamId:game.steamId}):undefined,
   cache:"no-store",signal:AbortSignal.timeout(10000)});

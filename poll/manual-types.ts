@@ -6,11 +6,12 @@ export type Plan={defaults:number[];overrides:Record<number,number>}; // seconds
 export type Window={match:number;start:number;end:number;restartSeconds?:number|null;resetVersion?:number};
 export type ManualEvent=EventState & {manual:true;phase:"waiting"|"open"|"battle"|"finished";
  status:"waiting"|"running"|"finished";next:number|null;last:number;ballot:string};
-export type Control={version:number;event:ManualEvent;plan:Plan;restartSeconds?:number;resettable?:number;rematch?:number;admins?:Person[];candidate?:Person|null};
+export type Control={version:number;accessVersion?:number;event:ManualEvent;plan:Plan;restartSeconds?:number;resettable?:number;rematch?:number;admins?:Person[];candidate?:Person|null};
 export type AdminState={role:"guest"|"voter"|"owner"|"admin";me:Person|null;serverNow:number;
  configured:boolean;control?:Control;error?:string};
 export type Command=(
  | {action:"start"|"adjust";match:number;seconds:number}
+ | {action:"pair";keys:string[]}
  | {action:"restart";match:number}
  | {action:"resetBattle";match:number;status:ManualEvent["status"];confirm:string}
  | {action:"resetVotes";match:number;confirm:string}
@@ -18,4 +19,4 @@ export type Command=(
  | {action:"defaults";seconds:number[]}
  | {action:"override";match:number;seconds:number|null}
  | {action:"grant"|"revoke";id:string}
-)&{version:number};
+)&{version:number;event?:"final-four"};

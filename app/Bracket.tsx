@@ -7,9 +7,12 @@ import {asset} from "../poll/client";
 import {sources, type Standing} from "../poll/catalog";
 import type {Battle, EventState, Seed} from "../poll/tournament";
 
-const rounds=["Round of 16","Quarterfinals","Semifinals","Final"];
-const shortNames=["Top 16","Quarters","Semis","Final"];
-const first=[1,9,13,15];
+const original={
+ rounds:["Round of 16","Quarterfinals","Semifinals","Final"],
+ shortNames:["Top 16","Quarters","Semis","Final"],
+ first:[1,9,13,15]
+};
+const four={rounds:["Semifinals","Final"],shortNames:["Semis","Final"],first:[1,3]};
 const fmt=new Intl.NumberFormat("en-US");
 type Pick=(game:Standing,button:HTMLButtonElement)=>void;
 type Props={
@@ -34,12 +37,12 @@ function trackPick(button:HTMLButtonElement|null){
  };
 }
 
-function Side({battle,index,game,standing,busy,hasPick,signedIn,onPick}:{
- battle:Battle;index:0|1;game:Seed|null;standing?:Standing;busy:boolean;hasPick:boolean;signedIn:boolean;onPick:Pick;
+function Side({battle,index,game,standing,busy,hasPick,signedIn,onPick,finalFour}:{
+ battle:Battle;index:0|1;game:Seed|null;standing?:Standing;busy:boolean;hasPick:boolean;signedIn:boolean;onPick:Pick;finalFour:boolean;
 }){
  const source=battle.source[index];
  if(!game)return <div className="bt-side bt-empty">
-   {battle.id<=8?"Seed #"+source:"Winner of battle "+source}
+   {finalFour?"Winner of semifinal "+source:battle.id<=8?"Seed #"+source:"Winner of battle "+source}
  </div>;
  const won=battle.winner?.key===game.key;
  const mine=!!standing?.mine;
@@ -57,7 +60,7 @@ function Side({battle,index,game,standing,busy,hasPick,signedIn,onPick}:{
     {standing&&<span className="bt-action">{mine?"Voted · Undo":locked?"":"Vote"}</span>}
    </span>
    {won&&<span className="bt-check"><Check size={14} strokeWidth={3} aria-hidden="true"/><span className="sr-only">Winner</span></span>}
-   {(standing||battle.winner)&&<strong className="bt-pts">{score}<span className="sr-only"> votes</span></strong>}
+   {(standing||battle.winner||battle.tie)&&<strong className="bt-pts">{score}<span className="sr-only"> votes</span></strong>}
  </>;
  if(!standing)return <div {...props}>{content}</div>;
  return <button {...props} ref={trackPick} type="button" aria-pressed={mine} aria-disabled={locked}
@@ -69,8 +72,11 @@ function Side({battle,index,game,standing,busy,hasPick,signedIn,onPick}:{
 }
 
 export function Bracket({event,now,games,signedIn,busy,expired,onPick}:Props){
+ const field=event.finalFour;
+ const {rounds,shortNames,first}=field?four:original;
+ const last=event.battles.length;
  const active=event.phase==="battle"&&!expired?event.match:0;
- const target=event.phase==="battle"?event.match:event.next||(event.last===15?15:1);
+ const target=event.phase==="battle"?event.match:event.next||(event.last===last?last:1);
  const current=first.filter(n=>n<=target).length-1;
  // On narrow screens follow the current matchup until the viewer selects a round.
  const [wide,setWide]=useState(false);
@@ -100,11 +106,11 @@ export function Bracket({event,now,games,signedIn,busy,expired,onPick}:Props){
  const hasPick=games.some(g=>g.mine);
  const note=event.phase==="finished"?"Final results":projected?
    event.seeds.length?"Projected seeds · At close, at least 16 games need votes to lock the bracket.":"The top 16 will appear here.":
-   active?"Select a game in the live battle to vote.":event.phase==="battle"?"Updating results…":"16 games · Single elimination";
- return <section id="battle-schedule" tabIndex={-1} className={"yrg-schedule bt"+(wide?" bt-wide":"")} aria-labelledby="yrg-schedule-title">
+   active?"Select a game in the live battle to vote.":event.phase==="battle"?"Updating results…":field?"4 games · Single elimination":"16 games · Single elimination";
+ return <section id="battle-schedule" tabIndex={-1} className={"yrg-schedule bt"+(field?" bt-four":"")+(wide?" bt-wide":"")} aria-labelledby="yrg-schedule-title">
    <div className="yrg-schedule-title">
     <div>
-     <h2 id="yrg-schedule-title" tabIndex={-1}>Tournament bracket</h2>
+     <h2 id="yrg-schedule-title" tabIndex={-1}>{field?"Final Four bracket":"Tournament bracket"}</h2>
      <p>{note}</p>
     </div>
     <a href="#battle-now">{active?"Current battle":"Back to top"} <ArrowUp size={14} aria-hidden="true"/></a>
@@ -133,7 +139,7 @@ export function Bracket({event,now,games,signedIn,busy,expired,onPick}:Props){
        </span>}
       </h3>
       <ol start={first[r]}>
-       {event.battles.slice(first[r]-1,(first[r+1]??16)-1).map(b=>{
+       {event.battles.slice(first[r]-1,(first[r+1]??last+1)-1).map(b=>{
         const live=b.id===active;
         const next=b.id===event.next;
         const done=!!b.winner;
@@ -148,18 +154,18 @@ export function Bracket({event,now,games,signedIn,busy,expired,onPick}:Props){
           {([0,1] as const).map(i=>{
            // Preview the server's seed order only in round one. Later slots always
            // come from a resolved upstream winner, never a provisional vote lead.
-           const game=(i===0?b.left:b.right)??(b.id<=8?event.seeds[b.source[i]-1]:null)??null;
+           const game=(i===0?b.left:b.right)??(!field&&b.id<=8?event.seeds[b.source[i]-1]:null)??null;
            const standing=live&&game?games.find(g=>g.key===game.key):undefined;
-           return <Side key={i} battle={b} index={i} game={game} standing={standing}
+           return <Side key={i} battle={b} index={i} game={game} standing={standing} finalFour={!!field}
             signedIn={signedIn} busy={busy} hasPick={hasPick} onPick={onPick}/>
           })}
          </div>
-         {b.id<15&&b.id%2===1&&<span className="bt-feed"><span className="sr-only">Advance to battle </span>#{(b.id+17)/2}</span>}
+         {b.id<last&&b.id%2===1&&<span className="bt-feed"><span className="sr-only">Advance to battle </span>#{field?last:(b.id+17)/2}</span>}
         </li>
        })}
       </ol>
-      {r===3&&champion&&<div className="bt-winner">
-       <span><Trophy size={16} aria-hidden="true"/>Marathon winner</span>
+      {r===rounds.length-1&&champion&&<div className="bt-winner">
+       <span><Trophy size={16} aria-hidden="true"/>{field?"Final Four winner":"Marathon winner"}</span>
        <Thumbnail key={champion.key} game={champion}/><strong>{champion.name}</strong>
       </div>}
     </section>)}
